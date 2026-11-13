@@ -218,6 +218,8 @@ import {
   ComposerSpeechControls,
   ComposerSpeechNotice,
 } from "./ComposerSpeechButton";
+import { sendWithVoiceModeNote, useVoiceModeComposer } from "../../voiceMode/voiceMode";
+import { VoiceModeToggle } from "../../voiceMode/VoiceModeToggle";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
 import {
@@ -3017,7 +3019,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       staysInThread: followsUp && (isFollowUpDraft(composerDraftTarget) || threadOwesWork()),
     };
   };
-  const submitComposer = (
+  const submitWithoutVoiceModeNote = (
     event?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
@@ -3192,6 +3194,28 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       blurMobileComposerAfterSend();
     }
     return true;
+  };
+  const submitComposer = (
+    event?: { preventDefault: () => void },
+    dispatchMode?: ComposerDispatchMode,
+    submissionIntent?: ComposerSubmissionIntent,
+  ) => {
+    const submit = () => submitWithoutVoiceModeNote(event, dispatchMode, submissionIntent);
+    // Dictation still landing, or an answer to the agent's question: not a message to add a note to.
+    if (voiceInputActive || activePendingProgress) return submit();
+    return sendWithVoiceModeNote(
+      {
+        thread: routeThreadRef,
+        read: () => promptRef.current,
+        // The send reads the prompt in this same tick, before the editor has re-rendered.
+        replace: (text) =>
+          applyPromptReplacement(0, promptRef.current.length, text, {
+            expectedText: promptRef.current,
+            focusEditorAfterReplace: false,
+          }),
+      },
+      submit,
+    );
   };
   const submitComposerStable = useStableCallback(submitComposer);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the committed submission handler to the asynchronous dictation completion
@@ -4557,6 +4581,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     void onInterrupt();
   };
   const handleInterruptPrimaryActionStable = useStableCallback(handleInterruptPrimaryAction);
+  useVoiceModeComposer({
+    draftKey: composerDraftTargetKey,
+    thread: routeKind === "server" ? routeThreadRef : null,
+    enabled: !backgroundThread,
+    readDraft: useStableCallback(() => readComposerSnapshot().value),
+    commitDraft: useStableCallback((text: string) => {
+      if (dictationDisabled) return false;
+      const current = readComposerSnapshot().value;
+      return applyPromptReplacement(0, current.length, text, {
+        expectedText: current,
+        focusEditorAfterReplace: false,
+      });
+    }),
+    submit: useStableCallback(() => submitComposer() === true),
+    isTurnRunning: useStableCallback(() => phase === "running"),
+    interrupt: handleInterruptPrimaryActionStable,
+  });
   const scheduleComposerCollapseCheck = () => {
     if (!isMobileViewport || mobileComposerExpandInFlightRef.current) {
       return;
@@ -5588,6 +5629,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onToggleKeepFullHistory={props.onToggleKeepFullHistory}
                   >
                     {speechControls}
+                    {backgroundThread ? null : <VoiceModeToggle disabled={dictationDisabled} />}
                     <VoiceInputSetup
                       environmentId={speechInput.transcriptionEnvironmentId}
                       open={speechInput.setup.open}
