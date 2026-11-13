@@ -20,6 +20,7 @@ import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-vers
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
 import { desktopFrontendPlugin } from "./vite/desktopFrontend";
 import { tailwindPlugins } from "./vite/tailwind";
+import { voiceModeAssetsPlugin } from "./vite/voiceModeAssets";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
 
@@ -432,6 +433,7 @@ export default defineConfig(({ command, mode }) => {
       tailwindPlugins(bundledDev),
       warmBundledDevPlugin(),
       bundledDev ? bundledDevStableNamesPlugin() : undefined,
+      voiceModeAssetsPlugin(),
     ],
     optimizeDeps: {
       include: [
@@ -442,8 +444,11 @@ export default defineConfig(({ command, mode }) => {
         "@pierre/diffs/react",
         "@pierre/diffs/worker/worker.js",
         "@t3tools/client-runtime > @zip.js/zip.js/index-native.cjs",
+        // Loaded when voice mode first starts; found late, they reload the page and turn it off.
+        "@ricky0123/vad-web",
         "effect/Array",
         "effect/Order",
+        "kokoro-js",
         "react-dom/client",
       ],
     },
