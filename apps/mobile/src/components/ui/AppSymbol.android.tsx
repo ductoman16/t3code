@@ -98,6 +98,7 @@ import IconLayoutSidebar from "@tabler/icons-react-native/IconLayoutSidebar";
 import IconLayoutSidebarRight from "@tabler/icons-react-native/IconLayoutSidebarRight";
 import IconLetterSpacing from "@tabler/icons-react-native/IconLetterSpacing";
 import IconMicrophone from "@tabler/icons-react-native/IconMicrophone";
+import IconPhoneCalling from "@tabler/icons-react-native/IconPhoneCalling";
 import IconLink from "@tabler/icons-react-native/IconLink";
 import IconListNumbers from "@tabler/icons-react-native/IconListNumbers";
 import IconListTree from "@tabler/icons-react-native/IconListTree";
@@ -268,6 +269,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   macstudio: IconDeviceDesktop,
   magnifyingglass: IconSearch,
   mic: IconMicrophone,
+  "phone.connection": IconPhoneCalling,
   paintbrush: IconPalette,
   pencil: IconPencil,
   "pencil.circle": IconPencil,
