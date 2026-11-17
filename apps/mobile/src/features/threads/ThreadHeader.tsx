@@ -37,6 +37,12 @@ export function ThreadHeader(props: {
   readonly onOpenFilesInspector: () => void;
   readonly hasSubagents?: boolean;
   readonly onOpenAgentsInspector?: () => void;
+  /** Null where voice mode is not available. */
+  readonly voiceMode?: {
+    readonly on: boolean;
+    readonly starting: boolean;
+    readonly onToggle: () => void;
+  } | null;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -52,6 +58,16 @@ export function ThreadHeader(props: {
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
   const agentsVisible = props.inspectorMode === "agents" && panes.auxiliaryPaneVisible;
   const actions: AppBarAction[] = [];
+  if (props.voiceMode) {
+    actions.push({
+      accessibilityLabel: props.voiceMode.on ? "Stop voice mode" : "Start voice mode",
+      icon: "mic",
+      selected: props.voiceMode.on,
+      loading: props.voiceMode.starting,
+      separateBackground: false,
+      onPress: props.voiceMode.onToggle,
+    });
+  }
   if (props.hasSubagents && props.onOpenAgentsInspector) {
     actions.push({
       accessibilityLabel: gt`Agents`,
