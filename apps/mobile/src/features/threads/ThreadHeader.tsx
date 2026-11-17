@@ -54,6 +54,12 @@ export function ThreadHeader(props: {
   readonly cwd: string | null;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
+  /** Null where voice mode is not available. */
+  readonly voiceMode?: {
+    readonly on: boolean;
+    readonly starting: boolean;
+    readonly onToggle: () => void;
+  } | null;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -128,6 +134,16 @@ export function ThreadHeader(props: {
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
   const actions: AppBarAction[] = [];
+  if (props.voiceMode) {
+    actions.push({
+      accessibilityLabel: props.voiceMode.on ? "Stop voice mode" : "Start voice mode",
+      icon: "mic",
+      selected: props.voiceMode.on,
+      loading: props.voiceMode.starting,
+      separateBackground: false,
+      onPress: props.voiceMode.onToggle,
+    });
+  }
   if (props.hasThreadCwd) {
     actions.push({
       accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,

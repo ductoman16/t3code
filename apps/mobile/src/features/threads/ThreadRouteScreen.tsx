@@ -170,6 +170,12 @@ import { ThreadInspectorHeader, type ThreadInspectorPresentation } from "./threa
 import { InspectorContentScope, ThreadInspectorPreview } from "./thread-inspector-preview";
 import { useStartSideChat } from "./useStartSideChat";
 import { useThreadStatusAnnouncements } from "./useThreadStatusAnnouncements";
+import {
+  toggleVoiceMode,
+  useVoiceModeState,
+  useVoiceModeThread,
+  voiceModeAvailable,
+} from "../voice-mode/voiceMode";
 import type { ThreadInspectorMode, ThreadInspectorTarget } from "./thread-inspector-navigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import {
@@ -714,19 +720,28 @@ function ThreadRouteHeader(
     readonly statusAccent: boolean;
     readonly environmentLabel: string | null;
     readonly originLabel: string | null;
+    readonly voiceStatusLabel: string | null;
   },
 ) {
   const m = useMessages();
   const projects = useProjects();
   const projectGroupingSettings = useMobileProjectGroupingSettings();
-  const { project, statusLabel, statusAccent, environmentLabel, originLabel, ...headerProps } =
-    props;
+  const {
+    project,
+    statusLabel,
+    statusAccent,
+    environmentLabel,
+    originLabel,
+    voiceStatusLabel,
+    ...headerProps
+  } = props;
   const projectTitle = project
     ? (scratchProjectDefaultLabel(project, m) ??
       resolveProjectDisplayTitle(project, projects, projectGroupingSettings))
     : null;
   const subtitle =
-    statusLabel ?? [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
+    statusLabel ??
+    [voiceStatusLabel, projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
   return (
     <ThreadHeader
       {...headerProps}
@@ -952,6 +967,7 @@ function ThreadRouteContent(
       : scopeThreadRef(delegatedFrom.environmentId, delegatedFrom.threadId);
   // The title it had at delegation, until this client sees the parent itself.
   const delegatedFromThread = useQuietThreadShell(delegatedFromRef);
+  const voiceMode = useVoiceModeState();
   // A linked environment's delegated task names its parent; other linked work its origin.
   const headerOriginLabel =
     delegatedFrom !== null
@@ -1146,6 +1162,15 @@ function ThreadRouteContent(
         runId: composer.interruptibleRunId,
       },
     });
+  });
+
+  useVoiceModeThread({
+    environmentId: selectedThread?.environmentId ?? null,
+    threadId: selectedThread?.id ?? null,
+    // On a call, a second remark changes what the agent is doing, so it steers the running turn.
+    submit: () => void composer.onSendMessage("steer"),
+    isTurnRunning: () => composer.activeThreadBusy,
+    interrupt: () => void handleStopThread(),
   });
 
   const handleResumeQueue = async () => {
@@ -1675,10 +1700,22 @@ function ThreadRouteContent(
               statusAccent={syncingMessages}
               environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
               originLabel={headerOriginLabel}
+              voiceStatusLabel={
+                voiceMode.power === "off" ? null : VOICE_MODE_STATUS[voiceMode.activity]
+              }
               gitControls={threadGitControlProps}
               activityMenu={activityMenu}
               hasThreadCwd={selectedThreadCwd !== null}
               cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
+              voiceMode={
+                voiceModeAvailable
+                  ? {
+                      on: voiceMode.power !== "off",
+                      starting: voiceMode.power === "starting",
+                      onToggle: toggleVoiceMode,
+                    }
+                  : null
+              }
               inspectorMode={inspectorMode}
               onOpenFilesInspector={handleOpenFilesInspector}
               onReturnToThread={props.onReturnToThread}
@@ -1825,3 +1862,11 @@ function ThreadAgentsInspectorWhileVisible(props: {
     />
   );
 }
+
+const VOICE_MODE_STATUS = {
+  listening: "Listening",
+  hearing: "Hearing you",
+  transcribing: "Transcribing",
+  sending: "Sending",
+  speaking: "Speaking",
+} as const;
