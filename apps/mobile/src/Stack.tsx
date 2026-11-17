@@ -81,6 +81,7 @@ import {
   ThreadRouteScreen,
 } from "./features/threads/ThreadRouteScreen";
 import { McpAppFullscreenScreen } from "./features/threads/McpAppFullscreenScreen";
+import { VoiceModeCallRouteScreen } from "./features/voice-mode/VoiceModeCallScreen";
 import { ConnectionsRouteScreen } from "./features/connection/ConnectionsRouteScreen";
 import { WelcomeRouteScreen } from "./features/connection/WelcomeRouteScreen";
 import { ConnectionsNewRouteScreen } from "./features/connection/ConnectionsNewRouteScreen";
@@ -771,6 +772,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: LocalPreviewRouteScreen,
       linking: "environments/:environmentId/local-preview",
       options: immersiveRoute({ fullWidth: true }),
+    }),
+    // No link: a call screen only means something while voice mode is on in this app.
+    VoiceModeCall: createNativeStackScreen({
+      screen: VoiceModeCallRouteScreen,
+      options: immersiveRoute(),
     }),
     ThreadReview: createNativeStackScreen({
       screen: ReviewSheet,
