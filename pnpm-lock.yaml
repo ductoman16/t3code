@@ -446,7 +446,7 @@ patchedDependencies:
   '@exodus/bytes@1.15.1': ceab67463db8cb74dcb2ced48eff4cc8ae9de925ae4cd2173a59a0dfba667bd8
   '@expo/ui@58.0.29': 2346ac02073363a401e85357e541055e9737bcbc1cdcb63e056cda9368fa79f6
   '@ff-labs/fff-node@0.11.0': 93f62a76399b435a76588b2bef237db0a1e85880c1ac0d0759c416e9cc579252
-  '@huggingface/transformers@3.8.1': 6ae3f85c0d38345760c92ab32f05b013136169ff3b0c74aad0ee81e9029d96c7
+  '@huggingface/transformers@3.8.1': b42e4602d1cdbf0bdd063d0dad04cae664a70f687b041c658b015c7f1bd7c989
   '@legendapp/list@3.9.0': 3dc242f478d91f79c29691d2ef19f55dc74b0744fa2a56080a9af166ef0f886c
   '@muse-code/sdk@1.4.6': e77dbb28105a39fad317279d9f89343903dcdd4e7048dfc6733338cdb9c234f9
   '@opencode-ai/sdk@1.15.13': 8baa895f1aa22188d41ec6b96e3cbce8d43af74e7e8f57ea497341df40bc1fe4
@@ -1137,7 +1137,7 @@ importers:
         version: 0.11.0(patch_hash=93f62a76399b435a76588b2bef237db0a1e85880c1ac0d0759c416e9cc579252)
       '@huggingface/transformers':
         specifier: 3.8.1
-        version: 3.8.1(patch_hash=6ae3f85c0d38345760c92ab32f05b013136169ff3b0c74aad0ee81e9029d96c7)
+        version: 3.8.1(patch_hash=b42e4602d1cdbf0bdd063d0dad04cae664a70f687b041c658b015c7f1bd7c989)
       '@muse-code/sdk':
         specifier: 1.4.6
         version: 1.4.6(patch_hash=e77dbb28105a39fad317279d9f89343903dcdd4e7048dfc6733338cdb9c234f9)(@types/node@24.12.4)
@@ -17615,7 +17615,7 @@ snapshots:
 
   '@huggingface/jinja@0.5.13': {}
 
-  '@huggingface/transformers@3.8.1(patch_hash=6ae3f85c0d38345760c92ab32f05b013136169ff3b0c74aad0ee81e9029d96c7)':
+  '@huggingface/transformers@3.8.1(patch_hash=b42e4602d1cdbf0bdd063d0dad04cae664a70f687b041c658b015c7f1bd7c989)':
     dependencies:
       '@huggingface/jinja': 0.5.13
       onnxruntime-node: 1.21.0(patch_hash=56278fccb93039abbec85aee56f60a30cc92ccddc7ca360c4fa1fec34912e5a2)
@@ -24333,7 +24333,7 @@ snapshots:
 
   kokoro-js@1.2.1:
     dependencies:
-      '@huggingface/transformers': 3.8.1(patch_hash=6ae3f85c0d38345760c92ab32f05b013136169ff3b0c74aad0ee81e9029d96c7)
+      '@huggingface/transformers': 3.8.1(patch_hash=b42e4602d1cdbf0bdd063d0dad04cae664a70f687b041c658b015c7f1bd7c989)
       phonemizer: 1.2.1
 
   lan-network@0.2.1: {}
