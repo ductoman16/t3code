@@ -37,6 +37,7 @@ import * as LocalSpeechSynthesis from "./LocalSpeechSynthesis.ts";
 import * as SpeechService from "./SpeechService.ts";
 import * as MathSpeech from "./MathSpeech.ts";
 import * as SpeechSynthesisStreams from "./synthesisStreams.ts";
+import * as SpeechSynthesis from "./SpeechSynthesis.ts";
 
 const parseAudio = Option.liftThrowable(decodeSpeechPcmRequest);
 const isTextGenerationError = Schema.is(TextGenerationError);
@@ -67,6 +68,17 @@ const mapSpeechError = <A, R>(effect: Effect.Effect<A, SpeechService.SpeechError
       SpeechBusyError: () => failEnvironmentInvalidRequest("speech_busy"),
       SpeechDownloadCancelledError: () => failEnvironmentInvalidRequest("speech_busy"),
       SpeechModelNotFoundError: () => failEnvironmentInvalidRequest("invalid_command"),
+      SpeechOperationError: (error) => failEnvironmentInternal("internal_error", error),
+    }),
+  );
+
+const mapSynthesisError = <A, R>(
+  effect: Effect.Effect<A, SpeechSynthesis.SpeechSynthesisError, R>,
+) =>
+  effect.pipe(
+    Effect.catchTags({
+      SpeechUnsupportedPlatformError: () => failEnvironmentInvalidRequest("speech_unavailable"),
+      SpeechUnknownVoiceError: () => failEnvironmentInvalidRequest("invalid_command"),
       SpeechOperationError: (error) => failEnvironmentInternal("internal_error", error),
     }),
   );
@@ -137,6 +149,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
   "voice",
   Effect.fnUntraced(function* (handlers) {
     const speech = yield* SpeechService.SpeechService;
+    const synthesis = yield* SpeechSynthesis.SpeechSynthesis;
     const cloud = yield* CloudSpeech.CloudSpeech;
     const openRouter = yield* OpenRouterSignIn.OpenRouterSignIn;
     const environment = yield* ServerEnvironment.ServerEnvironment;
@@ -491,6 +504,20 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
             .transcribe(decoded.value.pcm, decoded.value.options)
             .pipe(mapSpeechError);
           return { text };
+        }),
+      )
+      .handle(
+        "prepareSynthesis",
+        Effect.fn("environment.voice.prepareSynthesis")(function* (args) {
+          yield* guard(args.endpoint.name);
+          yield* synthesis.prepare.pipe(mapSynthesisError);
+        }),
+      )
+      .handle(
+        "speak",
+        Effect.fn("environment.voice.speak")(function* (args) {
+          yield* guard(args.endpoint.name);
+          return yield* synthesis.speak(args.payload).pipe(mapSynthesisError);
         }),
       )
       .handle(
