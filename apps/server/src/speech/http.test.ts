@@ -52,6 +52,7 @@ import * as SpeechService from "./SpeechService.ts";
 import * as CloudSpeech from "./CloudSpeech.ts";
 import * as LocalSpeechSynthesis from "./LocalSpeechSynthesis.ts";
 import * as SpeechSynthesisStreams from "./synthesisStreams.ts";
+import * as SpeechSynthesis from "./SpeechSynthesis.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
@@ -133,6 +134,18 @@ const makeSpeechSynthesisStreams = (
     }),
   );
 
+const makeSpeechSynthesis = (
+  overrides: Partial<SpeechSynthesis.SpeechSynthesis["Service"]> = {},
+) =>
+  Layer.succeed(
+    SpeechSynthesis.SpeechSynthesis,
+    SpeechSynthesis.SpeechSynthesis.of({
+      prepare: Effect.void,
+      speak: () => Effect.succeed(new Uint8Array()),
+      ...overrides,
+    }),
+  );
+
 const makeSpeechService = (overrides: Partial<SpeechService.SpeechService["Service"]> = {}) =>
   Layer.succeed(
     SpeechService.SpeechService,
@@ -194,6 +207,7 @@ const makeVoiceRoutes = (options: {
   readonly streams?: Partial<SpeechSynthesisStreams.SpeechSynthesisStreams["Service"]>;
   readonly speech?: Partial<SpeechService.SpeechService["Service"]>;
   readonly speechLayer?: Layer.Layer<SpeechService.SpeechService>;
+  readonly synthesis?: Partial<SpeechSynthesis.SpeechSynthesis["Service"]>;
 }) => {
   const cloudLayer = makeCloudSpeech(options.cloud);
   return HttpApiBuilder.layer(HttpApi.make("environment").add(EnvironmentVoiceHttpApi)).pipe(
@@ -209,6 +223,7 @@ const makeVoiceRoutes = (options: {
     Layer.provide(makeLocalSpeechSynthesis(options.local)),
     Layer.provide(makeSpeechSynthesisStreams(options.streams)),
     Layer.provide(options.speechLayer ?? makeSpeechService(options.speech)),
+    Layer.provide(makeSpeechSynthesis(options.synthesis)),
     Layer.provide(options.auth),
     Layer.provide(baseDependencies),
   );
@@ -741,4 +756,79 @@ effectIt.effect(
         "The environment failed to answer this request (internal_error).",
       );
     }),
+);
+
+const speakRequest = { text: "Hello there.", voice: "af_heart", speed: 1.1 };
+
+effectIt.effect.each([
+  { name: "reads a sentence aloud as WAV", payload: speakRequest, status: 200 },
+  { name: "rejects empty text", payload: { ...speakRequest, text: "  " }, status: 400 },
+  {
+    name: "rejects text longer than a reply sentence",
+    payload: { ...speakRequest, text: "a".repeat(2_001) },
+    status: 400,
+  },
+  { name: "rejects a malformed voice", payload: { ...speakRequest, voice: "../x" }, status: 400 },
+  { name: "rejects a speed out of range", payload: { ...speakRequest, speed: 3 }, status: 400 },
+  {
+    name: "reports an unknown voice as a client error",
+    payload: { ...speakRequest, voice: "zz_nobody" },
+    error: new SpeechSynthesis.SpeechUnknownVoiceError({ voice: "zz_nobody" }),
+    status: 400,
+    reason: "invalid_command",
+  },
+  {
+    name: "reports an unsupported host as unavailable",
+    payload: speakRequest,
+    error: new SpeechService.SpeechUnsupportedPlatformError({
+      platform: "win32",
+      architecture: "arm64",
+    }),
+    status: 400,
+    reason: "speech_unavailable",
+  },
+  {
+    name: "reports a broken voice as an internal error",
+    payload: speakRequest,
+    error: new SpeechService.SpeechOperationError({ operation: "voice loading", cause: "offline" }),
+    status: 500,
+  },
+])("speak $name", ({ payload, status, ...options }) =>
+  Effect.gen(function* () {
+    const wav = SpeechSynthesis.encodeWav(new Float32Array([0, 0.5]), 24_000);
+    const speak = vi.fn(() =>
+      "error" in options ? Effect.fail(options.error) : Effect.succeed(wav),
+    );
+    const { handler, dispose } = HttpRouter.toWebHandler(
+      makeVoiceRoutes({
+        auth: principal(AuthOrchestrationOperateScope),
+        synthesis: { speak },
+      }).pipe(Layer.provide(HttpServer.layerServices), Layer.provide(NodeServices.layer)),
+      { disableLogger: true },
+    );
+    yield* Effect.addFinalizer(() => Effect.promise(dispose));
+    const context = yield* Layer.build(NodeServices.layer);
+    const response = yield* Effect.promise(() =>
+      handler(
+        new Request("http://localhost/api/voice/speak", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        }),
+        context,
+      ),
+    );
+    expect(response.status).toBe(status);
+    if (status === 400 && !("error" in options)) expect(speak).not.toHaveBeenCalled();
+    else expect(speak).toHaveBeenCalledWith(payload);
+    if (status === 200) {
+      expect(response.headers.get("content-type")).toBe("audio/wav");
+      expect(new Uint8Array(yield* Effect.promise(() => response.arrayBuffer()))).toEqual(wav);
+    }
+    if ("reason" in options)
+      expect(yield* Effect.promise(() => response.json())).toMatchObject({
+        code: "invalid_request",
+        reason: options.reason,
+      });
+  }),
 );
