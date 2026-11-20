@@ -23421,5 +23421,22 @@
   "020d18c320e5dd3f": "Bajar",
   "f706aecb14cff5d5": ["Entrada: ", ["tokens"], ", ", ["cached"], " en caché"],
   "4dfea773d58f15a8": ["Entrada: ", ["tokens"]],
-  "a9de1f058a7e1f55": ["Salida: ", ["tokens"]]
+  "a9de1f058a7e1f55": ["Salida: ", ["tokens"]],
+  "d60fd6ad3c19e4c2": ["Voice mode stopped unexpectedly: ", ["detail"]],
+  "52dd21ce9741c3fd": "Hearing you",
+  "4fd2650e76e97386": "Transcribing",
+  "e3ab2e2511c53475": "Sending",
+  "1f743ee23a0ec5ed": "Speaking",
+  "3071bc6959f83193": "Start voice mode",
+  "eda7e05fa78869cc": "Starting",
+  "dc7db354a25493aa": ["Loading voice ", ["percent"], "%"],
+  "cb2fb417e57b39b3": "Stop voice mode",
+  "7f2254a1b465055c": "Start voice mode",
+  "cb14874c6d8e4af6": "Stop voice mode",
+  "201a70f2d49b8eba": "Voice mode stopped",
+  "1e964762203e4597": "Voice mode",
+  "73b02b9ddc6e39c0": "Voice mode",
+  "fe91b1a540091cae": "Reading speed",
+  "b1c743141f05f7f5": "How fast replies are read aloud.",
+  "217a00738e05f46c": "voice mode speech rate pace fast slow read aloud tts kokoro"
 }

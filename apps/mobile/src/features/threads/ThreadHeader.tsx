@@ -60,7 +60,7 @@ export function ThreadHeader(props: {
   const actions: AppBarAction[] = [];
   if (props.voiceMode) {
     actions.push({
-      accessibilityLabel: props.voiceMode.on ? "Open call" : "Start voice mode",
+      accessibilityLabel: props.voiceMode.on ? gt`Open call` : gt`Start voice mode`,
       icon: "phone.connection",
       selected: props.voiceMode.on,
       separateBackground: false,
