@@ -5700,5 +5700,18 @@
   "99451a5d2d40440f": "Retirada por {by}.",
   "3ee30a50b70fffab": "Retirada por {by}: {reason}",
   "201490988858b511": "retirada por {by}",
-  "46d614fa7b4bf1e5": "Ejecuciones de flujos de trabajo"
+  "46d614fa7b4bf1e5": "Ejecuciones de flujos de trabajo",
+  "a699e14baa1f69f0": "Voice mode stopped unexpectedly: {detail}",
+  "a300c361a9eec78c": "Open call",
+  "265febdb31af0b5f": "Start voice mode",
+  "bf1b67b54fa91cde": "Hang up",
+  "c37d2b47b70c3f7c": "Connecting",
+  "854186eb538620c4": "Listening",
+  "162090ad2816b144": "Hearing you",
+  "ac1a3f94891b603c": "Transcribing",
+  "e4defb2c3cd42206": "Sending",
+  "f09eef7d73da2dca": "Speaking",
+  "c4a71b2365f7fddc": "Downloading {percent}%",
+  "81d215b4fef7bc66": "That phrase could not be transcribed.",
+  "68ef95f1c1af9c74": "Voice mode stopped"
 }
