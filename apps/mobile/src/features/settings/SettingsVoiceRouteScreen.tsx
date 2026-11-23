@@ -1,4 +1,5 @@
 import { ReadAloudSection } from "./ReadAloudSection";
+import { VOICE_MODE_DEFAULT_SPEED, VOICE_MODE_SPEEDS } from "@t3tools/client-runtime/voice-mode";
 import { msg, useGT, useMessages, type Msg } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
@@ -35,6 +36,7 @@ import {
   voiceGrantAtom,
   hasEnvironmentVoiceCapture,
 } from "../voice-input/voiceDestination";
+import { voiceModeAvailable } from "../voice-mode/voiceMode";
 import { EnvironmentVoiceStatus, LocalModelChoice, VoiceStatusRow } from "./VoiceModelSection";
 import { CloudVoiceChoice, CloudVoiceSheet, CloudVoiceStatus } from "./CloudVoiceSection";
 import type { VoiceGrant } from "../voice-input/voiceGrantStorage";
@@ -246,6 +248,12 @@ export function SettingsVoiceRouteScreen() {
       environment.serverConfig?.environment.capabilities.cloudVoiceTranscription === true,
   );
   const insets = useSafeAreaInsets();
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const ready = AsyncResult.isSuccess(preferencesResult) && !preferencesResult.waiting;
+  const readingSpeed = AsyncResult.isSuccess(preferencesResult)
+    ? (preferencesResult.value.voiceModeSpeed ?? VOICE_MODE_DEFAULT_SPEED)
+    : VOICE_MODE_DEFAULT_SPEED;
   const { permission, request: requestPermission } = useMicrophonePermission();
   const destination = grant?.destination;
   const status = !destination ? (
@@ -345,6 +353,20 @@ export function SettingsVoiceRouteScreen() {
               label={permission === "ask" ? gt`Allow microphone access` : gt`Open Settings`}
               onPress={permission === "ask" ? requestPermission : () => void Linking.openSettings()}
             />
+          </SettingsSection>
+        ) : null}
+        {voiceModeAvailable ? (
+          <SettingsSection title={gt`Reading speed`}>
+            {VOICE_MODE_SPEEDS.map((speed, index) => (
+              <ListChoiceRow
+                key={speed}
+                label={`${speed}×`}
+                selected={speed === readingSpeed}
+                separated={index > 0}
+                disabled={!ready}
+                onPress={() => void savePreferences({ voiceModeSpeed: speed })}
+              />
+            ))}
           </SettingsSection>
         ) : null}
         <SettingsSection>
