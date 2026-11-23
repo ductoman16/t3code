@@ -1174,6 +1174,8 @@ export interface DesktopBridge {
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
   onSystemResume: (listener: () => void) => () => void;
+  /** Turns other apps' audio down (the Firefox extension in `apps/desktop/firefox-audio-ducking`). */
+  setVoiceAudioDucking: (ducked: boolean) => Promise<void>;
   onTrackpadScrollBegin: (listener: () => void) => () => void;
   onTrackpadScrollEnd: (listener: () => void) => () => void;
   /** Chromium can hold a `localStorage` write in memory for up to a minute; this commits it to disk. */
