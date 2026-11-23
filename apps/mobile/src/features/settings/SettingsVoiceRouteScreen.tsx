@@ -1,5 +1,5 @@
 import { ReadAloudSection } from "./ReadAloudSection";
-import { VOICE_MODE_DEFAULT_SPEED, VOICE_MODE_SPEEDS } from "@t3tools/client-runtime/voice-mode";
+import { VOICE_MODE_SPEEDS } from "@t3tools/client-runtime/voice-mode";
 import { type M, msg, useGT, useMessages, type Msg } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
@@ -21,6 +21,7 @@ import {
   type MicrophoneKind,
   microphoneEntryKey,
 } from "../../lib/microphonePriority";
+import { voiceModeReadingSpeed } from "../../persistence/mobile-preferences";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
@@ -259,9 +260,9 @@ export function SettingsVoiceRouteScreen() {
   );
   const insets = useSafeAreaInsets();
   const ready = AsyncResult.isSuccess(preferences) && !preferences.waiting;
-  const readingSpeed = AsyncResult.isSuccess(preferences)
-    ? (preferences.value.voiceModeSpeed ?? VOICE_MODE_DEFAULT_SPEED)
-    : VOICE_MODE_DEFAULT_SPEED;
+  const readingSpeed = voiceModeReadingSpeed(
+    AsyncResult.isSuccess(preferences) ? preferences.value : undefined,
+  );
   const { permission, request: requestPermission } = useMicrophonePermission();
   const destination = grant?.destination;
   const status = !destination ? (
