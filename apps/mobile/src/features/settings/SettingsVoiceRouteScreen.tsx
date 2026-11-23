@@ -1,4 +1,5 @@
 import { ReadAloudSection } from "./ReadAloudSection";
+import { VOICE_MODE_DEFAULT_SPEED, VOICE_MODE_SPEEDS } from "@t3tools/client-runtime/voice-mode";
 import { type M, msg, useGT, useMessages, type Msg } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
@@ -34,6 +35,7 @@ import {
   voiceGrantAtom,
   hasEnvironmentVoiceCapture,
 } from "../voice-input/voiceDestination";
+import { voiceModeAvailable } from "../voice-mode/voiceMode";
 import {
   EnvironmentVoiceStatus,
   LocalModelChoice,
@@ -256,6 +258,10 @@ export function SettingsVoiceRouteScreen() {
       environment.serverConfig?.environment.capabilities.cloudVoiceTranscription === true,
   );
   const insets = useSafeAreaInsets();
+  const ready = AsyncResult.isSuccess(preferences) && !preferences.waiting;
+  const readingSpeed = AsyncResult.isSuccess(preferences)
+    ? (preferences.value.voiceModeSpeed ?? VOICE_MODE_DEFAULT_SPEED)
+    : VOICE_MODE_DEFAULT_SPEED;
   const { permission, request: requestPermission } = useMicrophonePermission();
   const destination = grant?.destination;
   const status = !destination ? (
@@ -378,6 +384,20 @@ export function SettingsVoiceRouteScreen() {
               disabled={!AsyncResult.isSuccess(preferences) || preferences.waiting}
               onValueChange={(rawAudioEnabled) => void savePreferences({ rawAudioEnabled })}
             />
+          </SettingsSection>
+        ) : null}
+        {voiceModeAvailable ? (
+          <SettingsSection title={gt`Reading speed`}>
+            {VOICE_MODE_SPEEDS.map((speed, index) => (
+              <ListChoiceRow
+                key={speed}
+                label={`${speed}×`}
+                selected={speed === readingSpeed}
+                separated={index > 0}
+                disabled={!ready}
+                onPress={() => void savePreferences({ voiceModeSpeed: speed })}
+              />
+            ))}
           </SettingsSection>
         ) : null}
         <SettingsSection>

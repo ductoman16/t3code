@@ -1,5 +1,6 @@
 import { speechLanguageLabel } from "@t3tools/client-runtime/speech-model-search";
 import { ReadAloudSettingsSection } from "./ReadAloudSettingsSection";
+import { VOICE_MODE_SPEEDS } from "@t3tools/client-runtime/voice-mode";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import {
@@ -124,11 +125,7 @@ import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { MicrophoneOrderList } from "./MicrophoneOrderList";
 import { MicrophoneTest } from "./MicrophoneTest";
-import {
-  updateVoiceModeSettings,
-  useVoiceModeSettings,
-  VOICE_MODE_SPEEDS,
-} from "../../voiceMode/voiceModeSettings";
+import { updateVoiceModeSettings, useVoiceModeSettings } from "../../voiceMode/voiceModeSettings";
 import { CloudVoiceConfiguration, OpenRouterDictationModel } from "./CloudVoiceConfiguration";
 import {
   ModelBenchmarks,
