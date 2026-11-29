@@ -49,7 +49,7 @@ function transcriptionOptions(): SpeechTranscriptionOptions {
     speechCustomWords: resolveSpeechVocabulary({
       personal: settings.speechCustomWords,
       project: [],
-    }),
+    }).speechCustomWords,
     speechRemoveFillerWords: settings.speechRemoveFillerWords,
     speechSilenceFiltering: settings.speechSilenceFiltering,
   };
