@@ -2454,10 +2454,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     event?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
+    options?: { readonly afterDictation?: boolean },
   ) => {
-    const submit = () => submitWithoutVoiceModeNote(event, dispatchMode, submissionIntent);
+    const submit = () => submitWithoutVoiceModeNote(event, dispatchMode, submissionIntent, options);
     // Dictation still landing, or an answer to the agent's question: not a message to add a note to.
-    if (voiceInputActive || activePendingProgress) return submit();
+    if ((voiceInputActive && !options?.afterDictation) || activePendingProgress) return submit();
     return sendWithVoiceModeNote(
       {
         thread: routeThreadRef,
