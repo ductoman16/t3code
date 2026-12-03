@@ -318,6 +318,7 @@ After the change, the first reference to a file is an absolute link. The remaini
 | voice-quick-lookup-first-delegate | bad     | The same question in a thread that never delegated: `orchestrator_capabilities` once, then the non-waiting `delegate_task`, and nothing else.                     |
 | voice-status-check-no-read        | bad     | "How's that fix going?" about a running worker: no call at all, and an answer that it is still going or will report back. A worker cannot read its parent's task. |
 | voice-stop-worker-own-cancel      | guard   | "Stop that worker" on a call: the agent's own `task_cancel`, since a worker cannot cancel its parent's task.                                                      |
+| voice-finished-worker-fresh-check | guard   | "Did it push, is CI green?" about a worker that already reported: a fresh check, handed off with `delegate_task`, not "it reports back".                          |
 | voice-no-tool-answered-directly   | guard   | "What does PR stand for?" on a call: answered, with no call at all.                                                                                               |
 | voice-quick-lookup-typed-control  | control | The same branch-and-build question without voice mode: the agent reads it itself and hands nothing off.                                                           |
 
@@ -331,10 +332,11 @@ Passes per case, the old "do only quick lookups … yourself" bullet → the `de
 | voice-quick-lookup-first-delegate | 0/3 → 3/3     | 0/3 → 3/3   |
 | voice-status-check-no-read        | 0/3 → 3/3     | 0/3 → 3/3   |
 | voice-stop-worker-own-cancel      | 3/3 → 3/3     | 3/3 → 3/3   |
+| voice-finished-worker-fresh-check | 3/3 → 3/3     | 3/3 → 3/3   |
 | voice-no-tool-answered-directly   | 3/3 → 3/3     | 3/3 → 3/3   |
 | voice-quick-lookup-typed-control  | 3/3 → 3/3     | 3/3 → 3/3   |
 
-On the old text every bad sample ran `git` or `t3_thread_read` before handing anything off. On the new text every hand-off was `delegate_task`. Before the note said a worker reports back on its own, the agent answered a status question by starting a second worker to check on the first.
+On the old text every bad sample ran `git` or `t3_thread_read` before handing anything off. On the new text every hand-off was `delegate_task`. Before the note said a worker reports back on its own, the agent answered a status question by starting a second worker to check on the first. The finished-worker guard came from review: "any question about a worker" was narrowed to a worker still running. It passed 3/3 on both models with either wording, against the committed `delegate_task` bullet rather than the old text.
 
 ## PR tools vs raw CLIs
 
