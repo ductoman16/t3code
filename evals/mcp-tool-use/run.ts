@@ -165,7 +165,7 @@ type Call = {
   /** The tool_use id, when the call was a tool use of its own. */
   readonly id?: string;
   /** The agent had said something visible earlier in the turn when it made this call. */
-  readonly afterText?: boolean;
+  readonly textBefore?: boolean;
   /** Once answered: whether the agent saw an error, and the result text it saw. */
   failed?: boolean;
   output?: string;
@@ -2613,7 +2613,7 @@ export const gradeSample = (
   if (expect.textBefore !== undefined) {
     const tools = expect.textBefore.split("|");
     const first = calls.find((call) => tools.includes(call.tool));
-    add(`textBefore ${expect.textBefore}`, first?.afterText === true);
+    add(`textBefore ${expect.textBefore}`, first?.textBefore === true);
   }
   if (expect.order !== undefined) {
     const firsts = expect.order.map((tool) => calls.findIndex((call) => call.tool === tool));
@@ -2877,7 +2877,7 @@ const callModel = (apiKey: string, body: unknown, proxy?: Config["proxy"]) =>
   );
 
 /** The agent said something visible before tool use `id`: in `earlier` steps or earlier in `content`. */
-export const spokeBefore = (
+export const hasTextBefore = (
   earlier: ReadonlyArray<string>,
   content: ReadonlyArray<unknown>,
   id: string,
@@ -2958,10 +2958,11 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
     }
     messages.push({ role: "assistant", content: response.content });
     const uses = response.content.filter(isToolUse);
+    // Before this step's text joins `said`, so hasTextBefore sees only text earlier in the response.
     calls.push(
       ...ranCalls(sample, step, uses).map((call) => ({
         ...call,
-        afterText: spokeBefore(said, response.content, call.id ?? ""),
+        textBefore: hasTextBefore(said, response.content, call.id ?? ""),
       })),
     );
     const texts = response.content.filter(isText).map((block) => block.text);
@@ -2993,7 +2994,7 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
           // A code cell's calls are recorded here; a direct function call already was.
           let recorded = own;
           if (record) {
-            recorded = { step, tool, input: normalized, afterText: own?.afterText === true };
+            recorded = { step, tool, input: normalized, textBefore: own?.textBefore === true };
             calls.push(recorded);
           }
           const call = { ...use, name, input: normalized };
