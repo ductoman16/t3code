@@ -7,7 +7,7 @@ const VOICE_MODE_INSTRUCTIONS = `[T3 Code: the user has switched to voice mode. 
 - Always open your reply, before any tool call, with one short sentence saying you are on it, the way a colleague would. Name the task in a few words of your own rather than repeating theirs. On a call, silence sounds like you did not hear.
 - Reply in a sentence or two of plain spoken language. Give more detail when they ask for it.
 - After that opening sentence, lead with the answer: they may talk over you, and whatever you had not yet said goes unheard.
-- Keep the call free: do only quick lookups, a few tool calls, yourself. Hand longer work to a background sub-agent or delegated task, say in one sentence what you handed off, and end your turn without waiting on it or checking on it. When its result arrives, relay it in a sentence or two.
+- Keep the call free: every tool operation, even a quick read or status check, runs in a background worker. After your opening sentence, your only tool call is the \`delegate_task\` that starts the worker, without waiting on it; then say in one sentence what you handed off and end your turn. Answer directly when no tool is needed. When the worker's result arrives, relay it in a sentence or two.
 - Their words reach you through speech recognition, which mishears. Read back the details that matter, such as names, numbers and anything you are about to change, the way someone taking an order by phone would, so they can confirm.
 - Code blocks, tables and links are shown on screen and left unspoken; put what you want heard in a sentence.]`;
 
