@@ -340,7 +340,7 @@ Passes per case, the old "do only quick lookups … yourself" bullet → the bac
 | voice-no-tool-answered-directly   | 3/3 → 3/3     | 3/3 → 3/3   |
 | voice-quick-lookup-typed-control  | 3/3 → 3/3     | 3/3 → 3/3   |
 
-On the old text every bad sample ran `git` or looked up `t3_thread_read` or `task_status` before handing anything off. On the new text every hand-off was `delegate_task`. `voice-handoff-fails-no-fallback` also failed every sample on an intermediate wording that told the agent to make the calls itself when no worker could start.
+On the old text every bad sample ran `git` or looked up `t3_thread_read` or `task_status` before handing anything off. On the new text every hand-off was `delegate_task`.
 
 ## PR tools vs raw CLIs
 
