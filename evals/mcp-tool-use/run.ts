@@ -2876,6 +2876,17 @@ const callModel = (apiKey: string, body: unknown, proxy?: Config["proxy"]) =>
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(ApiResponse))),
   );
 
+/** The agent said something visible before tool use `id`: in `earlier` steps or earlier in `content`. */
+export const spokeBefore = (
+  earlier: ReadonlyArray<string>,
+  content: ReadonlyArray<unknown>,
+  id: string,
+) => {
+  const at = content.findIndex((block) => isToolUse(block) && block.id === id);
+  const before = content.slice(0, Math.max(at, 0)).filter(isText);
+  return [...earlier, ...before.map((block) => block.text)].some((line) => line.trim() !== "");
+};
+
 /** A tool call as graded. Claude Code runs an `Agent` in the background unless told otherwise. */
 const recordedCall = (step: number, use: typeof ToolUse.Type): Call => {
   const tool = normalizeToolName(use.name);
@@ -2946,11 +2957,15 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
       transcript.push(...response.raw);
     }
     messages.push({ role: "assistant", content: response.content });
+    const uses = response.content.filter(isToolUse);
+    calls.push(
+      ...ranCalls(sample, step, uses).map((call) => ({
+        ...call,
+        afterText: spokeBefore(said, response.content, call.id ?? ""),
+      })),
+    );
     const texts = response.content.filter(isText).map((block) => block.text);
     said.push(...texts);
-    const uses = response.content.filter(isToolUse);
-    const afterText = said.some((line) => line.trim() !== "");
-    calls.push(...ranCalls(sample, step, uses).map((call) => ({ ...call, afterText })));
     if (response.stop_reason !== "tool_use") {
       stopReason = response.stop_reason ?? "unknown";
       finalText = texts.join("\n\n");
@@ -2978,7 +2993,7 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
           // A code cell's calls are recorded here; a direct function call already was.
           let recorded = own;
           if (record) {
-            recorded = { step, tool, input: normalized, afterText };
+            recorded = { step, tool, input: normalized, afterText: own?.afterText === true };
             calls.push(recorded);
           }
           const call = { ...use, name, input: normalized };

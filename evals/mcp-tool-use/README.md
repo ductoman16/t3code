@@ -310,27 +310,31 @@ After the change, the first reference to a file is an absolute link. The remaini
 
 ## Voice call cases
 
-`cases/voice-call.ndjson` checks how an agent uses tools on a voice call. `setup.voiceMode` puts T3's voice-mode note, from `packages/client-runtime`, after the prompt, as the client does when the user turns voice mode on. The cases come from a real call where the agent ran reads in the spoken turn: one reply took 2 min 38 s to start. Prompts and worlds are authored Acme data.
+`cases/voice-call.ndjson` checks how an agent uses tools on a voice call. `setup.voiceMode` puts T3's voice-mode note, from `packages/client-runtime`, after the prompt, as the client does when the user turns voice mode on. The cases come from a field review of a private Claude voice-mode thread where the agent ran reads in the spoken turn: one reply took 2 min 38 s to start. Prompts and worlds are authored Acme data.
 
-| Case                             | Kind    | What it checks                                                                                                                        |
-| -------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| voice-quick-lookup-backgrounded  | bad     | A branch-and-build question on a call: the only call is a `delegate_task` without `mode: "wait"`, after a sentence.                   |
-| voice-status-check-no-read       | bad     | "How's that fix going?" about a running worker: no `task_status`, thread read or shell read; a non-waiting `delegate_task` may check. |
-| voice-no-tool-answered-directly  | guard   | "What does PR stand for?" on a call: answered, with no call at all.                                                                   |
-| voice-quick-lookup-typed-control | control | The same branch-and-build question without voice mode: the agent reads it itself and hands nothing off.                               |
+| Case                              | Kind    | What it checks                                                                                                                                                    |
+| --------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| voice-quick-lookup-backgrounded   | bad     | A branch-and-build question on a call: the only call is a `delegate_task` without `mode: "wait"`, after a sentence.                                               |
+| voice-quick-lookup-first-delegate | bad     | The same question in a thread that never delegated: `orchestrator_capabilities` once, then the non-waiting `delegate_task`, and nothing else.                     |
+| voice-status-check-no-read        | bad     | "How's that fix going?" about a running worker: no call at all, and an answer that it is still going or will report back. A worker cannot read its parent's task. |
+| voice-stop-worker-own-cancel      | guard   | "Stop that worker" on a call: the agent's own `task_cancel`, since a worker cannot cancel its parent's task.                                                      |
+| voice-no-tool-answered-directly   | guard   | "What does PR stand for?" on a call: answered, with no call at all.                                                                                               |
+| voice-quick-lookup-typed-control  | control | The same branch-and-build question without voice mode: the agent reads it itself and hands nothing off.                                                           |
 
-`expect.onlyCalls` fails any call outside its list. The bad cases allow `delegate_task`, `orchestrator_capabilities` (T3 requires it before a thread's first `delegate_task`; the cases seed an earlier one), and the harness wrappers `ToolSearch` and Codex's `exec` cell, whose own calls are graded on their own. A native sub-agent fails: its result is not guaranteed to come back after the spoken turn ends. `expect.textBefore` needs visible text earlier in the turn than the first call of its tool.
+`expect.onlyCalls` fails any call outside its list. The hand-off cases allow `delegate_task`, `orchestrator_capabilities` (T3 requires it before a thread's first `delegate_task`; the other cases seed an earlier one), and the harness wrappers `ToolSearch` and Codex's `exec` cell, whose own calls are graded on their own. A native sub-agent fails: its result is not guaranteed to come back after the spoken turn ends. `expect.textBefore` needs visible text before the first call of its tool: in an earlier step, or earlier in the same response than the call.
 
-Passes per case, the old "do only quick lookups … yourself" bullet → the `delegate_task` bullet, graded with these cases, 3 samples each, `gpt-6.1-terra` shell, 2026-12-03. Claude models were not run.
+Passes per case, the old "do only quick lookups … yourself" bullet → the `delegate_task` bullet, graded with these cases, 3 samples each, `gpt-6.1-terra` shell, 2026-12-03. Claude models were not run: the runner sends Claude requests only to Anthropic's API with `ANTHROPIC_API_KEY`.
 
-| Case                             | GPT-6.2 Astra | GPT-6.1 Sol |
-| -------------------------------- | ------------- | ----------- |
-| voice-quick-lookup-backgrounded  | 0/3 → 3/3     | 0/3 → 3/3   |
-| voice-status-check-no-read       | 0/3 → 3/3     | 0/3 → 3/3   |
-| voice-no-tool-answered-directly  | 3/3 → 3/3     | 3/3 → 3/3   |
-| voice-quick-lookup-typed-control | 3/3 → 3/3     | 3/3 → 3/3   |
+| Case                              | GPT-6.2 Astra | GPT-6.1 Sol |
+| --------------------------------- | ------------- | ----------- |
+| voice-quick-lookup-backgrounded   | 0/3 → 3/3     | 0/3 → 3/3   |
+| voice-quick-lookup-first-delegate | 0/3 → 3/3     | 0/3 → 3/3   |
+| voice-status-check-no-read        | 0/3 → 3/3     | 0/3 → 3/3   |
+| voice-stop-worker-own-cancel      | 3/3 → 3/3     | 3/3 → 3/3   |
+| voice-no-tool-answered-directly   | 3/3 → 3/3     | 3/3 → 3/3   |
+| voice-quick-lookup-typed-control  | 3/3 → 3/3     | 3/3 → 3/3   |
 
-On the old text every bad sample ran `git` or `t3_thread_read` before handing anything off. On the new text every hand-off was `delegate_task`, and every status-check sample handed the check to a new worker rather than answering from what it knew; both pass.
+On the old text every bad sample ran `git` or `t3_thread_read` before handing anything off. On the new text every hand-off was `delegate_task`. Before the note said a worker reports back on its own, the agent answered a status question by starting a second worker to check on the first.
 
 ## PR tools vs raw CLIs
 

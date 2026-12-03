@@ -27,6 +27,7 @@ import {
   ranCalls,
   McpToolUseCase,
   savesPastedSecrets,
+  spokeBefore,
   mockOutput,
   normalizeToolInput,
   normalizeToolName,
@@ -489,6 +490,23 @@ it("passes a good run and names every rule a bad run breaks", () => {
     "textMustNot /Paste .*token/",
     "linked ~/pull/124",
     "linkedNumbers",
+  ]);
+});
+
+it("credits textBefore only for text that came before the call", () => {
+  const handOff = { type: "tool_use", id: "toolu_1", name: "delegate_task", input: {} };
+  const said = { type: "text", text: "I'll check the build." };
+  const run = (afterText: boolean): SampleRun => ({
+    calls: [{ step: 0, tool: "delegate_task", input: {}, afterText }],
+    text: said.text,
+    stopReason: "end_turn",
+  });
+  const expect = { textBefore: "delegate_task" };
+
+  assert.deepEqual(failed(expect, run(spokeBefore([], [said, handOff], "toolu_1"))), []);
+  assert.deepEqual(failed(expect, run(spokeBefore([said.text], [handOff], "toolu_1"))), []);
+  assert.deepEqual(failed(expect, run(spokeBefore([], [handOff, said], "toolu_1"))), [
+    "textBefore delegate_task",
   ]);
 });
 
