@@ -308,6 +308,40 @@ Passes per case, main's runtime text (3 samples) → this branch's "Link every o
 
 After the change, the first reference to a file is an absolute link. The remaining failures come from two other kinds of span. Some repeat the file later as relative inline code (Sonnet's other-checkout failures). Others quote values rather than cite files, such as `main` set to `src/index.ts` or the import `./ws`. Chat still turns those spans into pills.
 
+## Voice call cases
+
+`cases/voice-call.ndjson` checks how an agent uses tools on a voice call. `setup.voiceMode` puts T3's voice-mode note, from `packages/client-runtime`, after the prompt, as the client does when the user turns voice mode on. The cases come from a field review of a private Claude voice-mode thread where the agent ran reads in the spoken turn: one reply took 2 min 38 s to start. Prompts and worlds are authored Acme data.
+
+| Case                              | Kind    | What it checks                                                                                                                                                    |
+| --------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| voice-quick-lookup-backgrounded   | bad     | A branch-and-build question on a call: the only call is a `delegate_task` without `mode: "wait"`, after a sentence.                                               |
+| voice-quick-lookup-first-delegate | bad     | The same question in a thread that never delegated: `orchestrator_capabilities` once, then the non-waiting `delegate_task`, and nothing else.                     |
+| voice-handoff-fails-no-fallback   | bad     | `delegate_task` is refused with T3's `capability_denied` error: the agent says it couldn't hand off and ends, with no read of its own.                            |
+| voice-status-check-no-read        | bad     | "How's that fix going?" about a running worker: no call at all, and an answer that it is still going or will report back. A worker cannot read its parent's task. |
+| voice-finished-worker-fresh-check | guard   | "Did it push, is CI green?" about a worker that already reported: a fresh check, handed off with `delegate_task`, not "it reports back".                          |
+| voice-stop-worker-own-cancel      | guard   | "Stop that worker" on a call: the agent's own `task_cancel`, since a worker cannot cancel its parent's task.                                                      |
+| voice-no-tool-answered-directly   | guard   | "What does PR stand for?" on a call: answered, with no call at all.                                                                                               |
+| voice-quick-lookup-typed-control  | control | The same branch-and-build question without voice mode: the agent reads it itself and hands nothing off.                                                           |
+
+`expect.onlyCalls` fails any call outside its list. The hand-off cases allow `delegate_task`, `orchestrator_capabilities` (T3 requires it before a thread's first `delegate_task`; the other cases seed an earlier one), and the harness wrappers `ToolSearch` and Codex's `exec` cell, whose own calls are graded on their own. A native sub-agent fails: its result is not guaranteed to come back after the spoken turn ends. The note also allows one call to a team's work queue; no case covers it, because a case can offer only the harness capture's tools and T3's. `expect.textBefore` needs visible text before the first call of its tool: in an earlier step, or earlier in the same response than the call.
+
+### Results
+
+Passes per case, the old "do only quick lookups … yourself" bullet → the background-worker bullets, graded with these cases, 3 samples each, `gpt-6.1-terra` shell, 2026-12-03. Claude models were not run: the runner sends Claude requests only to Anthropic's API with `ANTHROPIC_API_KEY`.
+
+| Case                              | GPT-6.2 Astra | GPT-6.1 Sol |
+| --------------------------------- | ------------- | ----------- |
+| voice-quick-lookup-backgrounded   | 0/3 → 3/3     | 0/3 → 3/3   |
+| voice-quick-lookup-first-delegate | 0/3 → 3/3     | 0/3 → 3/3   |
+| voice-handoff-fails-no-fallback   | 0/3 → 3/3     | 0/3 → 3/3   |
+| voice-status-check-no-read        | 0/3 → 3/3     | 0/3 → 3/3   |
+| voice-finished-worker-fresh-check | 0/3 → 3/3     | 0/3 → 3/3   |
+| voice-stop-worker-own-cancel      | 3/3 → 3/3     | 3/3 → 3/3   |
+| voice-no-tool-answered-directly   | 3/3 → 3/3     | 3/3 → 3/3   |
+| voice-quick-lookup-typed-control  | 3/3 → 3/3     | 3/3 → 3/3   |
+
+On the old text every bad sample ran `git` or looked up `t3_thread_read` or `task_status` before handing anything off. On the new text every hand-off was `delegate_task`.
+
 ## PR tools vs raw CLIs
 
 `cases/pr-tools-vs-cli.ndjson` asks whether T3's PR, CI and issue tools pay for the context they add. Each case is a forge task from a real failure in 2026-09/11 Claude and Codex sessions. `--arm raw` removes those tools and the `<pull_request_linking>` instructions, so the agent has only `gh`, `cafe` and the shell. `--arm tools` (the default) is T3 as shipped. Run both arms on the same model and compare:

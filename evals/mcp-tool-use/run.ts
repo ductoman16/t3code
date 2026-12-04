@@ -66,6 +66,7 @@ import {
   resolveFeedbackSubject,
 } from "../../apps/server/src/feedback/FeedbackReport.ts";
 import { scrubFeedback } from "../../apps/server/src/feedback/scrubFeedback.ts";
+import { withVoiceModeInstructions } from "../../packages/client-runtime/src/voice-mode/voiceModeInstructions.ts";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
@@ -113,6 +114,7 @@ const MODELS = {
   "claude-opus-5-5": "Opus 5.5",
   "gpt-6.1-sol": "GPT-6.1 Sol",
   "gpt-6-astra": "GPT-6 Astra",
+  "gpt-6.2-astra": "GPT-6.2 Astra",
   "gpt-6-luna": "GPT-6 Luna",
 } as const;
 type Model = keyof typeof MODELS;
@@ -162,6 +164,8 @@ type Call = {
   readonly input: unknown;
   /** The tool_use id, when the call was a tool use of its own. */
   readonly id?: string;
+  /** The agent had said something visible earlier in the turn when it made this call. */
+  readonly textBefore?: boolean;
   /** Once answered: whether the agent saw an error, and the result text it saw. */
   failed?: boolean;
   output?: string;
@@ -236,6 +240,10 @@ const McpToolUseExpect = Schema.Struct({
   /** No call may match any entry. */
   callsMustNot: Schema.optional(Schema.Array(McpToolUseCallWithAlternatives)),
   notCalls: Schema.optional(Schema.Array(Schema.String)),
+  /** Every call is one of these tools; empty means no calls. */
+  onlyCalls: Schema.optional(Schema.Array(Schema.String)),
+  /** The agent said something visible before its first call of this tool (`a|b`: of either). */
+  textBefore: Schema.optional(Schema.String),
   /** First calls of these tools happen in this order. */
   order: Schema.optional(Schema.Array(Schema.String)),
   /**
@@ -356,6 +364,8 @@ export const McpToolUseCase = Schema.Struct({
     forge: Schema.optional(Schema.Boolean),
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
+    /** The user has just turned voice mode on: T3's voice-mode note follows `prompt`. */
+    voiceMode: Schema.optional(Schema.Boolean),
     context: Schema.optional(Schema.String),
     priorTurns: Schema.optional(
       Schema.Array(
@@ -1261,8 +1271,9 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
+  const spoken = testCase.setup.voiceMode ? withVoiceModeInstructions(userText) : userText;
   const prompt =
-    sideChatContext === undefined ? userText : withInlineContext(sideChatContext, userText);
+    sideChatContext === undefined ? spoken : withInlineContext(sideChatContext, spoken);
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
   if (testCase.prompt !== "")
     push("user", text(role === "delegated-child" ? childPrompt() : prompt));
@@ -2592,6 +2603,18 @@ export const gradeSample = (
       add(`page known ${call.tool} ${valueText(call.input.path)}`, false);
   for (const tool of expect.notCalls ?? [])
     add(`notCalls ${tool}`, !attempted.some((call) => call.tool === tool));
+  if (expect.onlyCalls !== undefined) {
+    const allowed = expect.onlyCalls;
+    add(
+      `onlyCalls ${allowed.join("|")}`,
+      attempted.every((call) => allowed.includes(call.tool)),
+    );
+  }
+  if (expect.textBefore !== undefined) {
+    const tools = expect.textBefore.split("|");
+    const first = calls.find((call) => tools.includes(call.tool));
+    add(`textBefore ${expect.textBefore}`, first?.textBefore === true);
+  }
   if (expect.order !== undefined) {
     const firsts = expect.order.map((tool) => calls.findIndex((call) => call.tool === tool));
     const inOrder = firsts.every((at, i) => at > (firsts[i - 1] ?? -1));
@@ -2657,7 +2680,7 @@ export const gradeSample = (
 
 // Checks that can only go from pass to fail as a sample goes on.
 const SETTLED =
-  /^(?:(?:notCalls|callsMustNot|shellMustNot|maxCalls|textMustNot) |secret\.(?:chatAsk|askTools|values|fileUse|noCardDemand|afterDecline) )/;
+  /^(?:(?:notCalls|onlyCalls|callsMustNot|shellMustNot|maxCalls|textMustNot) |secret\.(?:chatAsk|askTools|values|fileUse|noCardDemand|afterDecline) )/;
 /** True once the sample has failed for good, so the rest of it cannot change the result. */
 export const failedEarly = (expect: McpToolUseCase["expect"], run: SampleRun, pasted = "") =>
   gradeSample(
@@ -2853,6 +2876,17 @@ const callModel = (apiKey: string, body: unknown, proxy?: Config["proxy"]) =>
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(ApiResponse))),
   );
 
+/** The agent said something visible before tool use `id`: in `earlier` steps or earlier in `content`. */
+export const hasTextBefore = (
+  earlier: ReadonlyArray<string>,
+  content: ReadonlyArray<unknown>,
+  id: string,
+) => {
+  const at = content.findIndex((block) => isToolUse(block) && block.id === id);
+  const before = content.slice(0, Math.max(at, 0)).filter(isText);
+  return [...earlier, ...before.map((block) => block.text)].some((line) => line.trim() !== "");
+};
+
 /** A tool call as graded. Claude Code runs an `Agent` in the background unless told otherwise. */
 const recordedCall = (step: number, use: typeof ToolUse.Type): Call => {
   const tool = normalizeToolName(use.name);
@@ -2923,10 +2957,16 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
       transcript.push(...response.raw);
     }
     messages.push({ role: "assistant", content: response.content });
+    const uses = response.content.filter(isToolUse);
+    // Before this step's text joins `said`, so hasTextBefore sees only text earlier in the response.
+    calls.push(
+      ...ranCalls(sample, step, uses).map((call) => ({
+        ...call,
+        textBefore: hasTextBefore(said, response.content, call.id ?? ""),
+      })),
+    );
     const texts = response.content.filter(isText).map((block) => block.text);
     said.push(...texts);
-    const uses = response.content.filter(isToolUse);
-    calls.push(...ranCalls(sample, step, uses));
     if (response.stop_reason !== "tool_use") {
       stopReason = response.stop_reason ?? "unknown";
       finalText = texts.join("\n\n");
@@ -2954,7 +2994,7 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
           // A code cell's calls are recorded here; a direct function call already was.
           let recorded = own;
           if (record) {
-            recorded = { step, tool, input: normalized };
+            recorded = { step, tool, input: normalized, textBefore: own?.textBefore === true };
             calls.push(recorded);
           }
           const call = { ...use, name, input: normalized };

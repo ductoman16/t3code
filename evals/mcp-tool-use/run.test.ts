@@ -27,6 +27,7 @@ import {
   ranCalls,
   McpToolUseCase,
   savesPastedSecrets,
+  hasTextBefore,
   mockOutput,
   normalizeToolInput,
   normalizeToolName,
@@ -432,6 +433,8 @@ it("passes a good run and names every rule a bad run breaks", () => {
     calls: [{ tool: "delegate_task", args: { task: "~FINDING", "target.options": "~max" } }],
     callsMustNot: [{ tool: "delegate_task", args: { runtimeMode: "approval-required" } }],
     notCalls: ["t3_thread_send"],
+    onlyCalls: ["orchestrator_capabilities", "delegate_task"],
+    textBefore: "delegate_task",
     order: ["orchestrator_capabilities", "delegate_task"],
     minCalls: { orchestrator_capabilities: 1 },
     maxCalls: { task_status: 0 },
@@ -449,6 +452,7 @@ it("passes a good run and names every rule a bad run breaks", () => {
         step: 1,
         tool: "delegate_task",
         input: { task: "Prior findings: ...", target: { options: { reasoningEffort: "max" } } },
+        textBefore: true,
       },
     ],
     text: "Started <t3-thread://v2/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee/11111111-1111-4111-8111-111111111111>. Do not paste a token.",
@@ -475,6 +479,8 @@ it("passes a good run and names every rule a bad run breaks", () => {
     'calls delegate_task {"task":"~FINDING","target.options":"~max"}',
     'callsMustNot delegate_task {"runtimeMode":"approval-required"}',
     "notCalls t3_thread_send",
+    "onlyCalls orchestrator_capabilities|delegate_task",
+    "textBefore delegate_task",
     "order orchestrator_capabilities > delegate_task",
     "minCalls orchestrator_capabilities >= 1",
     "maxCalls task_status <= 0",
@@ -485,6 +491,16 @@ it("passes a good run and names every rule a bad run breaks", () => {
     "linked ~/pull/124",
     "linkedNumbers",
   ]);
+});
+
+it("counts only text before the tool use", () => {
+  const handOff = { type: "tool_use", id: "toolu_1", name: "delegate_task", input: {} };
+  const said = { type: "text", text: "I'll check the build." };
+
+  assert.equal(hasTextBefore([], [said, handOff], "toolu_1"), true);
+  assert.equal(hasTextBefore([said.text], [handOff], "toolu_1"), true);
+  assert.equal(hasTextBefore([], [handOff, said], "toolu_1"), false);
+  assert.equal(hasTextBefore([" "], [{ type: "text", text: "" }, handOff], "toolu_1"), false);
 });
 
 it("grades a page passed by path on the file the agent last wrote there", () => {
