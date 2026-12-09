@@ -1142,7 +1142,10 @@ function ThreadRouteContent(
     // On a call, a second remark changes what the agent is doing, so it steers the running turn.
     submit: () => void composer.onSendMessage("steer"),
     isTurnRunning: () => composer.activeThreadBusy,
-    interrupt: () => void handleStopThread(),
+    interrupt: () => {
+      if (!selectedThread) return;
+      handleStopThread(scopedThreadKey(selectedThread.environmentId, selectedThread.id), null);
+    },
   });
 
   const handleResumeQueue = async () => {

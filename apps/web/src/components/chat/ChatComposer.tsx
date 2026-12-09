@@ -2853,7 +2853,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     event?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
-    options?: { readonly afterDictation?: boolean },
+    options?: Parameters<typeof submitWithoutVoiceModeNote>[3],
   ) => {
     const submit = () => submitWithoutVoiceModeNote(event, dispatchMode, submissionIntent, options);
     // Dictation still landing, or an answer to the agent's question: not a message to add a note to.
