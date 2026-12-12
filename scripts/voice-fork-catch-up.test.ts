@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Drives the real shell script against scratch Git repositories.
+// oxlint-disable effecttsgo/node-builtin-import -- Drives the real shell script against scratch Git repositories.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off - Reads the real loopback stream as the Firefox extension does.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- Reads the real loopback stream as the Firefox extension does.
 import * as NodeEvents from "node:events";
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";

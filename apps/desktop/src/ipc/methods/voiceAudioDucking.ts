@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - A bare loopback event stream; Firefox reads it with EventSource.
+// oxlint-disable effecttsgo/node-builtin-import -- A bare loopback event stream; Firefox reads it with EventSource.
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 
