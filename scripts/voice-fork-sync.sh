@@ -6,7 +6,7 @@
 #
 # Exit status: 0 done or nothing to do; 2 the move onto a new release stopped on conflicts
 # (resolve them, `git add`, `GIT_EDITOR=true git rebase --continue`, then run this again);
-# 1 anything else failed, and nothing was pushed or installed.
+# 1 anything else failed.
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -32,7 +32,9 @@ fail() {
 
 # pgrep cannot match this app's process name, so ask Launch Services by bundle id.
 app_running() {
-  [ "$(osascript -e 'application id "com.ductoman16.t3code-voice" is running')" = "true" ]
+  local running
+  running=$(osascript -e 'application id "com.ductoman16.t3code-voice" is running') || fail "cannot check whether $APP_NAME is running"
+  [ "$running" = "true" ]
 }
 
 install_staged() {
@@ -104,18 +106,37 @@ if [ -d "$STAGED" ] && [ "$(cat "$STAGED_COMMIT" 2>/dev/null)" = "$head" ]; then
   exit 0
 fi
 
+# SSH can't access the signing key or GitHub credentials in the login keychain.
+with_login_keychain() (
+  job="com.ductoman16.t3code-voice.$1.$$"
+  status="$build/$1.status"
+  log="$build/$1.log"
+  mkfifo "$status"
+  launchctl submit -l "$job" -e "$log" -- /bin/bash -c '
+    "$@"
+    echo "$?" >"$0"
+  ' "$status" /usr/bin/env PATH="$PATH" GIT_TERMINAL_PROMPT=0 "$@"
+  trap 'launchctl remove "$job"' EXIT
+  read -r -t 180 result <>"$status" || fail "$1 timed out; see $log"
+  cat "$log" >&2
+  [ "$result" = 0 ] || fail "$1 exited with $result; see $log"
+)
+
 build="$STATE/build"
-rm -rf "$build" "$STAGED"
+candidate="$build/mac-arm64/$APP_NAME.app"
+rm -rf "$build"
 env -u GITHUB_REPOSITORY -u T3CODE_DESKTOP_UPDATE_REPOSITORY \
   node scripts/build-desktop-artifact.ts --platform mac --target dir --arch arm64 \
   --build-version "${latest#v}" --output-dir "$build"
-mv "$build/mac-arm64/$APP_NAME.app" "$STAGED"
-rm -rf "$build"
-codesign --force --deep --sign "$SIGNING_IDENTITY" "$STAGED"
-codesign --verify --deep --strict "$STAGED"
-echo "$head" >"$STAGED_COMMIT"
+with_login_keychain codesign --force --deep --sign "$SIGNING_IDENTITY" "$candidate"
+codesign --verify --deep --strict "$candidate"
+with_login_keychain git -C "$REPO" push --force-with-lease="$BRANCH:$pushed" origin "$head:refs/heads/$BRANCH"
 
-git push --force-with-lease="$BRANCH:$pushed" origin "$BRANCH"
+# Keep the previous staged app available until its replacement is signed and pushed.
+if [ -d "$STAGED" ]; then mv "$STAGED" "$build/previous.app"; fi
+echo "$head" >"$STAGED_COMMIT"
+mv "$candidate" "$STAGED"
+rm -rf "$build"
 
 if app_running; then
   if [ -f "$WAITER_PID" ] && kill -0 "$(cat "$WAITER_PID")" 2>/dev/null; then
