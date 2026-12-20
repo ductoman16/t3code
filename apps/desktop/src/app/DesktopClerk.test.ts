@@ -401,7 +401,7 @@ describe("DesktopClerk", () => {
     return Effect.gen(function* () {
       const clerk = yield* DesktopClerk.DesktopClerk;
       assert.deepEqual(requestSingleInstanceLockMock.mock.calls, [
-        [{ stageLabel: "Beta", execPath: "/opt/T3-Beta.AppImage" }],
+        [{ stageLabel: "Voice", execPath: "/opt/T3-Beta.AppImage" }],
       ]);
       yield* clerk.configure({ relaunch });
 

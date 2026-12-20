@@ -7,9 +7,7 @@ import {
   VoiceModeError,
   type VoiceModeTranscriber,
 } from "@t3tools/client-runtime/voice-mode";
-import { msg } from "gt-react-native";
-
-import { m } from "../../i18n/messages";
+import { getMessages, msg } from "gt-react-native";
 
 /**
  * Transcribes each utterance file the way dictation would, on the route chosen in Settings →
@@ -30,7 +28,7 @@ export function createRouteTranscriber(input: {
     try {
       return await transcriber.prepare({ signal });
     } catch (cause) {
-      throw new VoiceModeError({ message: messageOf(cause), cause });
+      throw new VoiceModeError({ message: await messageOf(cause), cause });
     }
   }
 
@@ -49,7 +47,7 @@ export function createRouteTranscriber(input: {
         return await transcription.transcribe(uri, { signal });
       } catch (cause) {
         if (isVoiceModeError(cause)) throw cause;
-        throw new VoiceModeError({ message: messageOf(cause), cause });
+        throw new VoiceModeError({ message: await messageOf(cause), cause });
       } finally {
         input.discard(uri);
       }
@@ -57,8 +55,8 @@ export function createRouteTranscriber(input: {
   };
 }
 
-function messageOf(cause: unknown): string {
-  return cause instanceof Error && cause.message !== ""
-    ? cause.message
-    : m(msg("That phrase could not be transcribed."));
+async function messageOf(cause: unknown): Promise<string> {
+  if (cause instanceof Error && cause.message !== "") return cause.message;
+  const m = await getMessages();
+  return m(msg("That phrase could not be transcribed."));
 }

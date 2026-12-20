@@ -134,9 +134,7 @@ const makeSpeechSynthesisStreams = (
     }),
   );
 
-const makeSpeechSynthesis = (
-  overrides: Partial<SpeechSynthesis.SpeechSynthesis["Service"]> = {},
-) =>
+const makeSpeechSynthesis = (overrides: Partial<SpeechSynthesis.SpeechSynthesis["Service"]> = {}) =>
   Layer.succeed(
     SpeechSynthesis.SpeechSynthesis,
     SpeechSynthesis.SpeechSynthesis.of({

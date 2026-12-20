@@ -1,7 +1,7 @@
 import type { VoiceModeState } from "@t3tools/client-runtime/voice-mode";
-import { msg } from "gt-react-native";
+import { mSource, msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 /** What the call screen's circle shows. */
 export type CallLook =
@@ -40,7 +40,7 @@ const LABELS = {
 export function callStatusLabel(
   state: VoiceModeState,
   look: CallLook,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (look === "connecting" && state.downloading !== null) {
     return resolve(msg`Downloading ${{ percent: Math.round(state.downloading * 100) }}%`);
