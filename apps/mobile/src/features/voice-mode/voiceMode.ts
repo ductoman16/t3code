@@ -6,8 +6,8 @@ import {
   type VoiceModeState,
   watchVoiceModeChimes,
 } from "@t3tools/client-runtime/voice-mode";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { getMessages, msg } from "gt-react-native";
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import { getRecordingPermissionsAsync } from "expo-audio";

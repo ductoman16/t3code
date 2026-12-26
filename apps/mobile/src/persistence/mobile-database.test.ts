@@ -203,7 +203,7 @@ describe("mobile database", () => {
       Effect.gen(function* () {
         yield* Effect.promise(sqliteDatabase);
         const database = yield* MobileDatabase.make;
-        const preferences = yield* MobilePreferencesStore.pipe(
+        const openPreferences = MobilePreferencesStore.pipe(
           Effect.provide(
             preferencesLayer.pipe(
               Layer.provide(Layer.succeed(MobileDatabase.MobileDatabase, database)),
@@ -217,6 +217,7 @@ describe("mobile database", () => {
             ),
           ),
         );
+        const preferences = yield* openPreferences;
         let loaded = yield* preferences.load;
         const rates: number[] = [];
         const voice = androidVoice(
@@ -236,7 +237,7 @@ describe("mobile database", () => {
         voice.say("saved", "Selected speed.");
 
         yield* database.savePreferencesJson('{"voiceModeSpeed":1.6}', 1);
-        loaded = yield* preferences.load;
+        loaded = yield* (yield* openPreferences).load;
         expect(loaded.voiceModeSpeed).toBeUndefined();
         voice.say("invalid", "Default speed again.");
 

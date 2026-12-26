@@ -2,7 +2,7 @@ import {
   type EnvironmentSpeechSynthesisRequest,
   SPEECH_SYNTHESIS_DEFAULT_SPEED,
   SPEECH_SYNTHESIS_DEFAULT_VOICE,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/speech";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

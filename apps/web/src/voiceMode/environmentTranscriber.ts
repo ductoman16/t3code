@@ -9,7 +9,7 @@ import type {
   CloudSpeechModelId,
   CloudSpeechProvider,
   SpeechTranscriptionOptions,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/speech";
 import { resolveSpeechVocabulary } from "@t3tools/shared/speech";
 
 import { getClientSettings } from "../hooks/useSettings";
