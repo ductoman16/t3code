@@ -28,7 +28,11 @@ const migration0002 = Effect.gen(function* () {
 const migration0003 = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`ALTER TABLE inbox_requests ADD COLUMN notification_id TEXT`;
-  yield* sql`ALTER TABLE inbox_requests ADD COLUMN revision INTEGER NOT NULL DEFAULT 0`;
+  yield* sql`ALTER TABLE inbox_requests ADD COLUMN revision INTEGER NOT NULL DEFAULT 0
+    CHECK (typeof(revision) = 'integer' AND (
+      (notification_id IS NULL AND revision = 0) OR
+      (notification_id IS NOT NULL AND revision > 0)
+    ))`;
 });
 const run = Migrator.make({});
 

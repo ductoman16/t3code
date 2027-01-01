@@ -93,13 +93,14 @@ interface PushRequest {
   readonly notification_id: string | null;
   readonly revision: number;
 }
-const request = (
-  project: string,
-  token: string,
-  id: string,
-  sealedTitle: string,
-  row: PushRequest,
-) => ({
+interface InboxMessage {
+  readonly t3_kind: "inbox";
+  readonly request_id: string;
+  readonly sealed_title: string;
+  readonly notification_id?: string;
+  readonly revision?: string;
+}
+const request = (project: string, token: string, data: InboxMessage) => ({
   url: `https://fcm.googleapis.com/v1/projects/${project}/messages:send`,
   method: "POST" as const,
   timeout: 10000,
@@ -107,14 +108,7 @@ const request = (
   data: {
     message: {
       token,
-      data: {
-        t3_kind: "inbox",
-        request_id: id,
-        sealed_title: sealedTitle,
-        ...(row.notification_id
-          ? { notification_id: row.notification_id, revision: String(row.revision) }
-          : {}),
-      },
+      data,
       android: { priority: "HIGH", restricted_package_name: "com.t3tools.t3code.dev" },
     },
   },
@@ -151,8 +145,15 @@ const deliver = Effect.fn("InboxPush.deliver")(function* (client: FirebaseClient
       Effect.andThen(
         Effect.tryPromise({
           try: async (signal) => {
-            const sealed = await sealTitle(titleKey, id, row.title);
-            return client.request({ ...request(project, token, id, sealed, row), signal });
+            const data: InboxMessage = {
+              t3_kind: "inbox",
+              request_id: id,
+              sealed_title: await sealTitle(titleKey, id, row.title),
+              ...(row.notification_id
+                ? { notification_id: row.notification_id, revision: String(row.revision) }
+                : {}),
+            };
+            return client.request({ ...request(project, token, data), signal });
           },
           catch: failure("send"),
         }),

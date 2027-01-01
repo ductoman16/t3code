@@ -31,10 +31,7 @@ class AgentMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
     if (remoteMessage.data["t3_kind"] == "inbox") {
       if (packageName == "com.t3tools.t3code.dev") {
-        val data = remoteMessage.data
-        AgentNotifications.receiveInbox(
-          this, data["request_id"], data["sealed_title"], data["notification_id"], data["revision"]
-        )
+        AgentNotifications.receiveInbox(this, remoteMessage.data)
       }
     } else if (remoteMessage.data["t3_kind"] == "agent_activity") {
       AgentNotifications.receive(this, remoteMessage.data)
@@ -171,17 +168,14 @@ object AgentNotifications {
   }
 
   @Synchronized
-  fun receiveInbox(
-    context: Context,
-    id: String?,
-    sealedTitle: String?,
-    notificationId: String? = null,
-    revision: String? = null
-  ) {
-    if (id == null || !INBOX_PATH.matches("/inbox/$id")) return
+  fun receiveInbox(context: Context, data: Map<String, String>) {
+    val id = data["request_id"] ?: return
+    if (!INBOX_PATH.matches("/inbox/$id")) return
+    val notificationId = data["notification_id"]
     val root = notificationId ?: id
     if (!INBOX_PATH.matches("/inbox/$root")) return
-    val version = if (notificationId == null) 0 else revision?.toIntOrNull()?.takeIf { it > 0 } ?: return
+    val version = if (notificationId == null) 0
+      else data["revision"]?.toIntOrNull()?.takeIf { it > 0 } ?: return
     if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
     val key = "inbox:$root"
     // The original app stored bare ids. Keep the latest revision beside each id so a
@@ -200,7 +194,7 @@ object AgentNotifications {
       mapOf(
         "alert_path" to "/inbox/$id",
         "alert_title" to "Inbox",
-        "alert_body" to openTitle(context, id, sealedTitle)
+        "alert_body" to openTitle(context, id, data["sealed_title"])
       ),
       key, INBOX_TAG
     )

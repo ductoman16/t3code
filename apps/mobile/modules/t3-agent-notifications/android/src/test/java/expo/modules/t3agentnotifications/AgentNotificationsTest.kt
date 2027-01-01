@@ -75,9 +75,9 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
   fun privateInboxAlertsOnceWithoutRelayOrOngoingActivity() {
     AgentNotifications.clear(context)
     val id = "3af0acd9-39e6-4ffc-ac81-ae2d127f5dd6"
-    AgentNotifications.receiveInbox(context, "$id?redirect=elsewhere", null)
+    AgentNotifications.receiveInbox(context, mapOf("request_id" to "$id?redirect=elsewhere"))
     assertTrue(manager.activeNotifications.isEmpty())
-    AgentNotifications.receiveInbox(context, id, null)
+    AgentNotifications.receiveInbox(context, mapOf("request_id" to id))
     AgentNotifications.clear(context) // Cloud sign-out must preserve private alerts and replay history.
     val alert = manager.activeNotifications.single().notification
     assertEquals("Inbox", alert.extras.getString(Notification.EXTRA_TITLE))
@@ -85,7 +85,7 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
     assertEquals("t3code-dev://inbox/$id", shadowOf(alert.contentIntent).savedIntent.dataString)
     assertEquals(0, alert.flags and Notification.FLAG_ONGOING_EVENT)
     manager.cancelAll()
-    AgentNotifications.receiveInbox(context, id, null)
+    AgentNotifications.receiveInbox(context, mapOf("request_id" to id))
     assertTrue(manager.activeNotifications.isEmpty())
   }
 
@@ -98,11 +98,11 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
     // Web Crypto AES-GCM, request ID as associated data, 32 bytes of 0x07.
     java.io.File(context.noBackupFilesDir, "inbox-title-key").writeBytes(ByteArray(32) { 7 })
     val sealed = "LgSHGWdDFMN1shKkVCPcaLlOZA5jlpD6UwSPVe9Yr/k4UImHc61Mf1Fh4RvX2WrcJ6xh7gmYRzpQ"
-    AgentNotifications.receiveInbox(context, id, sealed)
+    AgentNotifications.receiveInbox(context, mapOf("request_id" to id, "sealed_title" to sealed))
     val notification = manager.activeNotifications.single().notification
     assertEquals("Approve the Wren update? 🐦", notification.extras.getString(Notification.EXTRA_TEXT))
     assertEquals("t3code-dev://inbox/$id", shadowOf(notification.contentIntent).savedIntent.dataString)
-    AgentNotifications.receiveInbox(context, id.dropLast(1) + "7", sealed)
+    AgentNotifications.receiveInbox(context, mapOf("request_id" to id.dropLast(1) + "7", "sealed_title" to sealed))
     val summary = manager.activeNotifications.single {
       it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
     }.notification
@@ -118,12 +118,27 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
     val latest = original.dropLast(1) + "6"
     java.io.File(context.noBackupFilesDir, "inbox-title-key").writeBytes(ByteArray(32) { 7 })
     val sealed = "LgSHGWdDFMN1shKkVCPcaLlOZA5jlpD6UwSPVe9Yr/k4UImHc61Mf1Fh4RvX2WrcJ6xh7gmYRzpQ"
-    AgentNotifications.receiveInbox(context, original, null)
+    AgentNotifications.receiveInbox(context, mapOf("request_id" to original))
     val first = manager.activeNotifications.single()
-    AgentNotifications.receiveInbox(context, other, null)
-    AgentNotifications.receiveInbox(context, latest, sealed, original, "2")
-    AgentNotifications.receiveInbox(context, original.dropLast(1) + "3", null, original, "1")
-    AgentNotifications.receiveInbox(context, original, null)
+    AgentNotifications.receiveInbox(context, mapOf("request_id" to other))
+    AgentNotifications.receiveInbox(
+      context,
+      mapOf(
+        "request_id" to latest,
+        "sealed_title" to sealed,
+        "notification_id" to original,
+        "revision" to "2"
+      )
+    )
+    AgentNotifications.receiveInbox(
+      context,
+      mapOf(
+        "request_id" to original.dropLast(1) + "3",
+        "notification_id" to original,
+        "revision" to "1"
+      )
+    )
+    AgentNotifications.receiveInbox(context, mapOf("request_id" to original))
     val active = manager.activeNotifications
     assertEquals(3, active.size) // two requests and their summary
     val updated = active.single { it.tag == first.tag && it.id == first.id }.notification
@@ -134,7 +149,14 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
     assertTrue(summary.notification.extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)!!
       .contains("Approve the Wren update? 🐦"))
     manager.cancel(first.tag, first.id)
-    AgentNotifications.receiveInbox(context, original.dropLast(1) + "4", null, original, "3")
+    AgentNotifications.receiveInbox(
+      context,
+      mapOf(
+        "request_id" to original.dropLast(1) + "4",
+        "notification_id" to original,
+        "revision" to "3"
+      )
+    )
     assertFalse(manager.activeNotifications.any { it.tag == first.tag && it.id == first.id })
   }
 
@@ -143,8 +165,15 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
   fun anEditDeliveredBeforeTheOriginalAlertsOnce() {
     val original = "2af0acd9-39e6-4ffc-ac81-ae2d127f5dd1"
     val edited = original.dropLast(1) + "2"
-    AgentNotifications.receiveInbox(context, edited, null, original, "1")
-    AgentNotifications.receiveInbox(context, original, null)
+    AgentNotifications.receiveInbox(
+      context,
+      mapOf(
+        "request_id" to edited,
+        "notification_id" to original,
+        "revision" to "1"
+      )
+    )
+    AgentNotifications.receiveInbox(context, mapOf("request_id" to original))
     val alert = manager.activeNotifications.single().notification
     assertEquals("t3code-dev://inbox/$edited", shadowOf(alert.contentIntent).savedIntent.dataString)
   }
