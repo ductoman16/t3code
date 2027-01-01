@@ -39,7 +39,7 @@ export const BriefingToolkit = Toolkit.make(
     .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients),
   Tool.make("t3_briefing_list", {
     ...shared,
-    description: "Your open asks, and answered requests with their answers.",
+    description: "List this thread’s open inbox requests.",
     success: Schema.Struct({ asks: Schema.Array(BriefingAsk) }),
   })
     .annotate(Tool.Readonly, true)

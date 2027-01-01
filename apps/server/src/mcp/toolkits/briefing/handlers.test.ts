@@ -126,9 +126,11 @@ describe("briefing toolkit handlers", () => {
     }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
   );
 
-  it.effect("lists only the calling thread's asks", () =>
+  it.effect("lists only the calling thread's open asks", () =>
     Effect.gen(function* () {
-      const { call } = yield* makeHarness();
+      const { call, briefing } = yield* makeHarness();
+      const answered = yield* call("t3_ask_post", { ...post, title: "Ship on Monday?" });
+      yield* briefing.answerAsk({ id: answered.askId, answer: "Yes" });
       const { askId } = yield* call("t3_ask_post", post);
       yield* call("t3_ask_post", { ...post, title: "Ship on Friday?" }, OTHER_THREAD_ID);
       const { asks } = yield* call("t3_briefing_list", {});

@@ -223,10 +223,6 @@ function withHost<A extends object>(link: A, host: string | null): A & { readonl
  * app path such as a notification's `/threads/<environmentId>/<threadId>`. `null` for unsupported URLs.
  */
 export function parseAppLink(href: string): AppLink | null {
-  const inbox = /^\/inbox\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(
-    href,
-  );
-  if (inbox?.[1]) return { kind: "inbox", requestId: inbox[1] };
   const trimmed = href.trim();
   const routeOnly = trimmed.split(/[?#]/)[0] ?? "";
   if (IGNORED_LIFECYCLE_LINK.test(routeOnly)) return null;
@@ -265,6 +261,16 @@ export function parseAppLink(href: string): AppLink | null {
       const runId = decode(segments[2]);
       if (!environmentId || !runId || segments.length !== 3) return null;
       return { kind: "workflow-run", environmentId, runId };
+    }
+    case "inbox": {
+      const requestId = segments[1];
+      if (
+        segments.length !== 2 ||
+        !requestId ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)
+      )
+        return null;
+      return { kind: "inbox", requestId };
     }
     case "threads": {
       const environmentId = decode(segments[1]);

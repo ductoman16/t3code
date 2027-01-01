@@ -230,10 +230,14 @@ describe("parseAppLink", () => {
 describe("notificationLinkFromBody", () => {
   it("opens the request directly", () => {
     const requestId = "12345678-1234-4567-8901-123456789abc";
-    expect(notificationLinkFromBody(JSON.stringify({ deepLink: "/inbox/" + requestId }))).toEqual({
-      kind: "inbox",
-      requestId,
-    });
+    const expected = { kind: "inbox", requestId };
+    expect(notificationLinkFromBody(JSON.stringify({ deepLink: "/inbox/" + requestId }))).toEqual(
+      expected,
+    );
+    expect(parseAppLink("t3nitro://inbox/" + requestId)).toEqual(expected);
+    expect(parseAppLink("t3nitro-dev://inbox/" + requestId)).toEqual(expected);
+    expect(parseAppLink("t3nitro://inbox/invalid")).toBeNull();
+    expect(parseAppLink("/inbox/" + requestId + "/more")).toBeNull();
   });
   it("opens the relay's thread deep link, falling back to its ids", () => {
     expect(notificationLinkFromBody('{"deepLink":"/threads/e/t"}')).toEqual({
