@@ -51,6 +51,7 @@ object AgentNotifications {
   private const val ACTIVITY_CHANNEL = "agent-activity"
   private const val ALERT_CHANNEL = "agent-alerts"
   private const val ACTIVITY_TAG = "t3-agent-activity"
+  private const val INBOX_TAG = "t3-inbox"
   private const val ALERT_TAG = "t3-agent-alert"
   private const val ALERT_THREAD_TAG = "$ALERT_TAG-thread:"
   private const val ACTIVITY_ID = 73001
@@ -132,13 +133,14 @@ object AgentNotifications {
     if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
     channels(context)
     showAlert(
-      context, context.getSharedPreferences(STORE, Context.MODE_PRIVATE), "t3code-dev",
+      context, context.getSharedPreferences(INBOX_TAG, Context.MODE_PRIVATE), "t3code-dev",
       mapOf(
         "alert_id" to "inbox:$id",
         "alert_path" to path,
         "alert_title" to "New inbox request",
         "alert_body" to "Tap to review in T3 Code."
-      )
+      ),
+      alertTag = INBOX_TAG
     )
   }
 
@@ -170,7 +172,8 @@ object AgentNotifications {
     context: Context,
     prefs: SharedPreferences,
     scheme: String,
-    data: Map<String, String>
+    data: Map<String, String>,
+    alertTag: String = ALERT_TAG
   ): Boolean {
     // Queue retries carry the same alert id. Keep a bounded history even when
     // notification A is retried after notification B has already arrived.
@@ -186,7 +189,7 @@ object AgentNotifications {
       val onScreen = resumed && visibleThread != null && data["alert_path"] == visibleThread
       val current = advanceThreadAlert(prefs, data)
       if (!onScreen && current) {
-        postAlert(context, scheme, data, alertId)
+        postAlert(context, scheme, data, alertId, alertTag)
       }
       prefs.edit().remove("seenAlerts").putString(
         "seenAlertsOrdered",
@@ -206,7 +209,8 @@ object AgentNotifications {
     context: Context,
     scheme: String,
     data: Map<String, String>,
-    alertId: String
+    alertId: String,
+    alertTag: String = ALERT_TAG
   ) {
     val title = data["alert_title"].orEmpty().take(120)
     // Grouped alerts list up to five 120-character thread titles.
@@ -214,9 +218,9 @@ object AgentNotifications {
     val threadGroup = data["alert_group"]?.takeIf { it.isNotBlank() }
     // alert_id is unique per turn; keying on the thread makes its next alert replace this one.
     // The tag carries the whole group, since distinct groups can share a String hash.
-    val tag = threadGroup?.let { "$ALERT_THREAD_TAG$it" } ?: ALERT_TAG
+    val tag = threadGroup?.let { "$ALERT_THREAD_TAG$it" } ?: alertTag
     val id = if (threadGroup != null) 0 else alertId.hashCode()
-    val group = threadGroup ?: ALERT_TAG
+    val group = threadGroup ?: alertTag
     val notification = base(context, ALERT_CHANNEL)
       .setContentTitle(title).setContentText(body)
       .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -227,7 +231,7 @@ object AgentNotifications {
       )
       .build()
     manager(context).notify(tag, id, notification)
-    postGroupSummary(context, scheme, group, data)
+    postGroupSummary(context, scheme, group, data, alertTag)
   }
 
   // updated_at is when the relay read the thread's current state, so unlike the turn's own
@@ -254,10 +258,11 @@ object AgentNotifications {
     context: Context,
     scheme: String,
     group: String,
-    data: Map<String, String>
+    data: Map<String, String>,
+    alertTag: String
   ) {
     val children = manager(context).activeNotifications.filter {
-      it.tag == ALERT_TAG && it.notification.group == group
+      it.tag == alertTag && it.notification.group == group
     }
     if (children.size <= 1) return
     val style = NotificationCompat.InboxStyle()
@@ -274,7 +279,7 @@ object AgentNotifications {
       .setAutoCancel(true)
       .setContentIntent(contentIntent(context, scheme, data["alert_path"], 0))
       .build()
-    manager(context).notify("$ALERT_TAG-summary:$group", 0, summary)
+    manager(context).notify("$alertTag-summary:$group", 0, summary)
   }
 
   /**

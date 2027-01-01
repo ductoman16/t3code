@@ -78,6 +78,7 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
     AgentNotifications.receiveInbox(context, "$id?redirect=elsewhere")
     assertTrue(manager.activeNotifications.isEmpty())
     AgentNotifications.receiveInbox(context, id)
+    AgentNotifications.clear(context) // Cloud sign-out must preserve private alerts and replay history.
     val alert = manager.activeNotifications.single().notification
     assertEquals("New inbox request", alert.extras.getString(Notification.EXTRA_TITLE))
     assertEquals("t3code-dev://inbox/$id", shadowOf(alert.contentIntent).savedIntent.dataString)

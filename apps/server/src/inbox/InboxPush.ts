@@ -11,16 +11,11 @@ import { JWT } from "google-auth-library";
 import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
 import { SessionStore, isSessionCredentialInvalidError } from "../auth/SessionStore.ts";
 import { Scheduler } from "../scheduling/Scheduler.ts";
+import { readInboxAccount } from "./InboxAccount.ts";
 import { InboxService } from "./InboxService.ts";
 
 const deviceKey = "inbox-fcm-device";
 const Device = Schema.Struct({ token: Schema.String, sessionId: AuthSessionId });
-const Account = Schema.Struct({
-  project_id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]+$/)),
-  client_email: Schema.String,
-  private_key: Schema.String,
-});
-
 const isHttpFailure = Schema.is(
   Schema.Struct({ response: Schema.Struct({ status: Schema.Number }) }),
 );
@@ -41,7 +36,7 @@ export const makeRegistration = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore;
   return (sessionId: AuthSessionId, token: string) =>
     Effect.gen(function* () {
-      if (Option.isNone(yield* secrets.get("inbox-fcm-account"))) {
+      if (Option.isNone(yield* readInboxAccount(secrets))) {
         return yield* new InboxError({
           reason: "refused",
           message: "Inbox push is not configured on this server.",
@@ -55,10 +50,10 @@ export const makeRegistration = Effect.gen(function* () {
 export const message = (token: string, id: string) => ({
   token,
   data: { t3_kind: "inbox", request_id: id },
-  android: { priority: "HIGH", ttl: "300s", restricted_package_name: "com.t3tools.t3code.dev" },
+  android: { priority: "HIGH", restricted_package_name: "com.t3tools.t3code.dev" },
 });
 
-const sender = (account: typeof Account.Type) => {
+const sender = (account: import("./InboxAccount.ts").InboxAccount) => {
   const client = new JWT({
     email: account.client_email,
     key: account.private_key,
@@ -125,9 +120,9 @@ export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     yield* InboxService; // Runs the inbox migrations before the first tick.
     const secrets = yield* ServerSecretStore;
-    const account = yield* secrets.get("inbox-fcm-account");
+    const account = yield* readInboxAccount(secrets);
     if (Option.isNone(account)) return;
-    const send = sender(yield* decode(Account, account.value));
+    const send = sender(account.value);
     const scheduler = yield* Scheduler;
     yield* scheduler.register(
       "inbox-push",

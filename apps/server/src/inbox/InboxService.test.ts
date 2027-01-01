@@ -296,7 +296,6 @@ it.effect(
         data: { t3_kind: "inbox", request_id: request.id },
         android: {
           priority: "HIGH",
-          ttl: "300s",
           restricted_package_name: "com.t3tools.t3code.dev",
         },
       });
@@ -311,6 +310,13 @@ it.effect("only sends to the latest paired phone while its session is active", (
     const register = yield* InboxPush.makeRegistration;
     yield* expectRefusal(register(phone.sessionId, "unconfigured"));
     yield* secrets.set("inbox-fcm-account", new TextEncoder().encode("{}"));
+    yield* expectRefusal(register(phone.sessionId, "malformed"));
+    yield* secrets.set(
+      "inbox-fcm-account",
+      new TextEncoder().encode(
+        '{"project_id":"inbox-test","client_email":"sender@example.com","private_key":"unused"}',
+      ),
+    );
     assert.isTrue(Option.isNone(yield* InboxPush.activeDeviceToken));
     yield* register(phone.sessionId, "first");
     yield* register(phone.sessionId, "rotated");

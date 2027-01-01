@@ -1,3 +1,4 @@
+import { readInboxAccount } from "../inbox/InboxAccount.ts";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
 import {
@@ -315,7 +316,7 @@ export const make = Effect.gen(function* () {
       // Kokoro's ONNX runtime ships binaries for the same hosts as transcription.
       voiceSynthesis: isSpeechPlatformSupported(hostPlatform, hostArchitecture, hostLibc),
       inbox: true,
-      inboxPush: Option.isSome(yield* secrets.get("inbox-fcm-account")),
+      inboxPush: Option.isSome(yield* readInboxAccount(secrets)),
       ...(serverSelfUpdate === null ? {} : { serverSelfUpdate }),
       ...(serverInstallation === null ? {} : { serverInstallation }),
       ...(serverSelfUpdate === "boot-service" || desktopAppUpdate

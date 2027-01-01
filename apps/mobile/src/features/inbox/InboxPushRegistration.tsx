@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Effect from "effect/Effect";
+import { requestAgentNotificationPermission } from "../agent-awareness/notificationPermissions";
+import { environmentPresentations } from "../../state/presentation";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { useEffect, useEffectEvent } from "react";
@@ -17,6 +20,8 @@ export function InboxPushRegistration() {
 
 function Register({ environmentId }: { environmentId: EnvironmentId }) {
   const session = useEnvironmentSessionId(environmentId);
+  const connected =
+    useAtomValue(environmentPresentations.connectionPhaseAtom(environmentId)) === "connected";
   const enabled = useAtomValue(
     environmentServerConfigsAtom,
     (configs) => configs.get(environmentId)?.environment.capabilities.inboxPush === true,
@@ -27,17 +32,22 @@ function Register({ environmentId }: { environmentId: EnvironmentId }) {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the Android token on pairing and FCM rotation
   useEffect(() => {
-    if (!enabled || !allowed || !session) return;
+    if (!connected || !enabled || !allowed || !session) return;
     let disposed = false;
     let latest: string | undefined;
     const onToken = (token: Notifications.DevicePushToken) => {
       if (disposed || token.type !== "android" || token.data === latest) return;
       latest = token.data;
-      void publish(token.data);
+      void publish(token.data).then((result) => {
+        if (result._tag !== "Success" && latest === token.data) latest = undefined;
+      });
     };
-    const subscription = Notifications.addPushTokenListener(onToken);
-    void Notifications.getDevicePushTokenAsync()
-      .then((token) => {
+    let subscription: ReturnType<typeof Notifications.addPushTokenListener> | undefined;
+    void Effect.runPromise(requestAgentNotificationPermission)
+      .then(async (permission) => {
+        if (disposed || permission.type !== "granted") return;
+        subscription = Notifications.addPushTokenListener(onToken);
+        const token = await Notifications.getDevicePushTokenAsync();
         if (!latest) onToken(token);
       })
       .catch(() => {
@@ -48,8 +58,8 @@ function Register({ environmentId }: { environmentId: EnvironmentId }) {
       });
     return () => {
       disposed = true;
-      subscription.remove();
+      subscription?.remove();
     };
-  }, [allowed, enabled, session]);
+  }, [allowed, connected, enabled, session]);
   return null;
 }
