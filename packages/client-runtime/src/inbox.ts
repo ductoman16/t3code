@@ -86,9 +86,10 @@ export function inboxView(
 }
 
 // A newly connected environment sends its backlog first. Only later arrivals are notifications.
-export function inboxArrivals(onClear: (key: string) => void) {
+export function inboxChanges() {
   const seen = new Map<EnvironmentId, Map<string, string>>();
   return (snapshot: { loaded: readonly EnvironmentId[]; items: readonly InboxItem[] }) => {
+    const cleared: string[] = [];
     const arrivals: { item: InboxItem; update: boolean }[] = [];
     for (const env of snapshot.loaded) {
       const previous = seen.get(env);
@@ -103,10 +104,10 @@ export function inboxArrivals(onClear: (key: string) => void) {
       }
       // Only a loaded environment can confirm a request has left the inbox.
       if (previous) {
-        for (const key of previous.keys()) if (!current.has(key)) onClear(key);
+        for (const key of previous.keys()) if (!current.has(key)) cleared.push(key);
       }
       seen.set(env, current);
     }
-    return arrivals;
+    return { arrivals, cleared };
   };
 }

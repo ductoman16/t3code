@@ -41,8 +41,6 @@ const migration0004 = Effect.gen(function* () {
     notification_id TEXT PRIMARY KEY NOT NULL,
     retry_after TEXT NOT NULL DEFAULT ''
   )`;
-  yield* sql`CREATE INDEX inbox_open_notification ON inbox_requests(COALESCE(notification_id,request_id))
-    WHERE status='open'`;
   // Include earlier revisions whose alert may still be showing at upgrade.
   yield* sql`INSERT INTO inbox_notifications(notification_id)
     SELECT COALESCE(notification_id,request_id) FROM inbox_requests

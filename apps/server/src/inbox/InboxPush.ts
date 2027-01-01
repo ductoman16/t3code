@@ -37,7 +37,7 @@ const isHttpFailure = Schema.is(
 );
 
 // A project or endpoint error can also be a 404. Only FCM's token error is terminal.
-const isUnregistered = Schema.is(
+const hasErrorDetails = Schema.is(
   Schema.Struct({
     response: Schema.Struct({
       status: Schema.Literal(404),
@@ -49,6 +49,13 @@ const isUnregistered = Schema.is(
     }),
   }),
 );
+
+function isUnregistered(cause: unknown) {
+  return (
+    hasErrorDetails(cause) &&
+    cause.response.data.error.details.some((detail) => detail.errorCode === "UNREGISTERED")
+  );
+}
 
 const actions = {
   device: "Open the updated app to register the phone’s inbox key and check its pairing.",
@@ -65,10 +72,7 @@ class PushFailure extends Schema.TaggedError<PushFailure>()("InboxPushFailure", 
 const failure = (stage: keyof typeof actions) => (cause: unknown) =>
   new PushFailure({
     stage,
-    unregistered:
-      stage === "send" &&
-      isUnregistered(cause) &&
-      cause.response.data.error.details.some((detail) => detail.errorCode === "UNREGISTERED"),
+    unregistered: stage === "send" && isUnregistered(cause),
     status: isHttpFailure(cause) ? cause.response.status : null,
   });
 const report = (error: PushFailure) =>
@@ -137,12 +141,7 @@ interface InboxClear {
   readonly notification_id: string;
   readonly cleared: "true";
 }
-async function message(
-  id: string,
-  row: PushRequest | "clear",
-  titleKey: string,
-): Promise<InboxMessage | InboxClear> {
-  if (row === "clear") return { t3_kind: "inbox", notification_id: id, cleared: "true" };
+async function alertMessage(id: string, row: PushRequest, titleKey: string): Promise<InboxMessage> {
   return {
     t3_kind: "inbox",
     request_id: id,
@@ -175,34 +174,6 @@ interface FirebaseClient {
   request(options: ReturnType<typeof request> & { signal: AbortSignal }): Promise<unknown>;
 }
 
-// Record a possible delivery before the network call, even if the response gets lost.
-const claim = Effect.fnUntraced(function* ({
-  id,
-  clear,
-  at,
-  retry,
-}: {
-  id: string;
-  clear: number;
-  at: string;
-  retry: string;
-}) {
-  const sql = yield* SqlClient.SqlClient;
-  if (clear) {
-    const [claimed] = yield* sql`UPDATE inbox_notifications SET retry_after=${retry}
-      WHERE notification_id=${id} AND retry_after <= ${at} RETURNING notification_id`;
-    return claimed ? ("clear" as const) : undefined;
-  }
-  const [alert] = yield* sql<PushRequest>`UPDATE inbox_requests SET push_after=${retry}
-      WHERE request_id=${id} AND status='open' AND read=0 AND push_after <= ${at}
-      RETURNING notification_id,revision,json_extract(content_json, '$.title') AS title`;
-  if (alert) {
-    yield* sql`INSERT OR IGNORE INTO inbox_notifications(notification_id)
-        VALUES (${alert.notification_id ?? id})`;
-  }
-  return alert;
-});
-
 const deliver = Effect.fn("InboxPush.deliver")(function* (
   client: FirebaseClient,
   project: string,
@@ -212,23 +183,8 @@ const deliver = Effect.fn("InboxPush.deliver")(function* (
   const now = yield* DateTime.now;
   const at = DateTime.formatIso(now);
   const retry = DateTime.formatIso(DateTime.add(now, { minutes: 1 }));
-  // A read or replaced request still has an open row under the same notification ID.
-  const due = yield* sql<{ id: string; clear: number }>`
-    SELECT request_id AS id, 0 AS clear, push_after AS due FROM inbox_requests
-    WHERE status='open' AND read=0 AND push_after <= ${at}
-    UNION ALL
-    SELECT notification_id AS id, 1 AS clear, retry_after AS due FROM inbox_notifications n
-    WHERE retry_after <= ${at} AND NOT EXISTS (
-      SELECT 1 FROM inbox_requests r
-      WHERE r.status='open' AND COALESCE(r.notification_id,r.request_id)=n.notification_id
-    ) ORDER BY due`.pipe(NodeSqliteClient.readOnly);
-  for (const { id, clear } of due) {
-    const device = yield* activeDevice;
-    if (Option.isNone(device)) return;
-    const row = yield* claim({ id, clear, at, retry });
-    if (!row) continue;
-    const { token, titleKey } = device.value;
-    yield* Effect.tryPromise({
+  const send = (token: string, payload: () => InboxClear | Promise<InboxMessage>) =>
+    Effect.tryPromise({
       try: () => client.getAccessToken(),
       catch: failure("authorize"),
     }).pipe(
@@ -237,24 +193,62 @@ const deliver = Effect.fn("InboxPush.deliver")(function* (
       Effect.andThen(
         Effect.tryPromise({
           try: async (signal) => {
-            const data = await message(id, row, titleKey);
+            const data = await payload();
             return client.request({ ...request(project, token, data), signal });
           },
           catch: failure("send"),
         }),
       ),
       Effect.matchEffect({
-        onSuccess: () =>
-          (row === "clear"
-            ? sql`DELETE FROM inbox_notifications WHERE notification_id=${id}`
-            : sql`UPDATE inbox_requests SET push_after=NULL WHERE request_id=${id}`
-          ).pipe(Effect.asVoid),
+        onSuccess: () => Effect.succeed(true),
         onFailure: (error) =>
-          error.unregistered
+          (error.unregistered
             ? report(error).pipe(Effect.andThen(forgetToken(token).pipe(deviceLock.withPermits(1))))
-            : report(error),
+            : report(error)
+          ).pipe(Effect.as(false)),
       }),
     );
+
+  const alerts = yield* sql<{ request_id: string }>`SELECT request_id FROM inbox_requests
+    WHERE status='open' AND read=0 AND push_after <= ${at} ORDER BY push_after`.pipe(
+    NodeSqliteClient.readOnly,
+  );
+  for (const { request_id: id } of alerts) {
+    const device = yield* activeDevice;
+    if (Option.isNone(device)) return;
+    const [row] = yield* sql<PushRequest>`UPDATE inbox_requests SET push_after=${retry}
+      WHERE request_id=${id} AND status='open' AND read=0 AND push_after <= ${at}
+      RETURNING notification_id,revision,json_extract(content_json, '$.title') AS title`;
+    if (!row) continue;
+    // Record a possible delivery before the network call, even if the response gets lost.
+    yield* sql`INSERT OR IGNORE INTO inbox_notifications(notification_id)
+      VALUES (${row.notification_id ?? id})`;
+    const { token, titleKey } = device.value;
+    if (yield* send(token, () => alertMessage(id, row, titleKey))) {
+      yield* sql`UPDATE inbox_requests SET push_after=NULL WHERE request_id=${id}`;
+    }
+  }
+
+  // Reading or replacing a request keeps its notification ID in the open set.
+  const clears = yield* sql<{ notification_id: string }>`
+    SELECT notification_id FROM inbox_notifications WHERE retry_after <= ${at}
+    EXCEPT SELECT COALESCE(notification_id,request_id) FROM inbox_requests WHERE status='open'
+  `.pipe(NodeSqliteClient.readOnly);
+  for (const { notification_id: id } of clears) {
+    const device = yield* activeDevice;
+    if (Option.isNone(device)) return;
+    const [claimed] = yield* sql`UPDATE inbox_notifications SET retry_after=${retry}
+      WHERE notification_id=${id} AND retry_after <= ${at} RETURNING notification_id`;
+    if (!claimed) continue;
+    if (
+      yield* send(device.value.token, () => ({
+        t3_kind: "inbox",
+        notification_id: id,
+        cleared: "true",
+      }))
+    ) {
+      yield* sql`DELETE FROM inbox_notifications WHERE notification_id=${id}`;
+    }
   }
 });
 

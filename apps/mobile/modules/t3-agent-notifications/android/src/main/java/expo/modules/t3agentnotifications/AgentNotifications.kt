@@ -167,48 +167,60 @@ object AgentNotifications {
     }
   }
 
+  // Older versions stored bare ids. Keep the latest revision alongside each id across restarts.
+  private class InboxHistory(context: Context, private val key: String) {
+    private val prefs = context.getSharedPreferences(INBOX_TAG, Context.MODE_PRIVATE)
+    private val seen = prefs.getString("seenAlertsOrdered", null)?.lines().orEmpty()
+    private val previous = seen.firstOrNull { it.substringBefore('\t') == key }
+    val version = previous?.substringAfter('\t', "0")?.toInt()
+
+    fun remember(version: Int) {
+      val history = seen.filterNot { it == previous }.takeLast(63) + "$key\t$version"
+      prefs.edit().putString("seenAlertsOrdered", history.joinToString("\n")).apply()
+    }
+  }
+
+  @Synchronized
+  private fun clearInbox(context: Context, root: String) {
+    if (!INBOX_PATH.matches("/inbox/$root")) return
+    val key = "inbox:$root"
+    manager(context).cancel(INBOX_TAG, key.hashCode())
+    updateGroupSummary(context, INBOX_TAG, INBOX_TAG, removedId = key.hashCode())
+    // A clear is terminal even if it beats the original push.
+    InboxHistory(context, key).remember(Int.MAX_VALUE)
+  }
+
   @Synchronized
   fun receiveInbox(context: Context, data: Map<String, String>) {
-    val cleared = data["cleared"] == "true"
     val notificationId = data["notification_id"]
-    // A clear carries only the root id. It is terminal even if it beats the original push.
-    val id = (if (cleared) notificationId else data["request_id"]) ?: return
+    if (data["cleared"] == "true") {
+      if (notificationId != null) clearInbox(context, notificationId)
+      return
+    }
+    val id = data["request_id"] ?: return
     val root = notificationId ?: id
     if (!INBOX_PATH.matches("/inbox/$id") || !INBOX_PATH.matches("/inbox/$root")) return
-    val version = when {
-      cleared -> Int.MAX_VALUE
-      notificationId == null -> 0
-      else -> data["revision"]?.toIntOrNull()?.takeIf { it > 0 } ?: return
-    }
+    val version = if (notificationId == null) 0
+      else data["revision"]?.toIntOrNull()?.takeIf { it > 0 } ?: return
     val key = "inbox:$root"
-    // The original app stored bare ids. Keep the latest revision beside each id so a
-    // delayed push cannot roll the title or tap target back, even after a restart.
-    val prefs = context.getSharedPreferences(INBOX_TAG, Context.MODE_PRIVATE)
-    val seen = prefs.getString("seenAlertsOrdered", null)?.lines().orEmpty()
-    val previous = seen.firstOrNull { it.substringBefore('\t') == key }
-    if (cleared) {
-      manager(context).cancel(INBOX_TAG, key.hashCode())
-      updateGroupSummary(context, INBOX_TAG, INBOX_TAG, removedId = key.hashCode())
-    } else {
-      if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
-      if (previous != null) {
-        if (version <= previous.substringAfter('\t', "0").toInt()) return
-        // A dismissed notification stays dismissed.
-        if (manager(context).activeNotifications.none { it.tag == INBOX_TAG && it.id == key.hashCode() }) return
-      }
-      channels(context)
-      postAlert(
-        context, "t3code-dev",
-        mapOf(
-          "alert_path" to "/inbox/$id",
-          "alert_title" to "Inbox",
-          "alert_body" to openTitle(context, id, data["sealed_title"])
-        ),
-        key, INBOX_TAG
-      )
+    val history = InboxHistory(context, key)
+    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+    if (history.version != null) {
+      if (version <= history.version) return
+      // A dismissed notification stays dismissed.
+      if (manager(context).activeNotifications.none { it.tag == INBOX_TAG && it.id == key.hashCode() }) return
     }
-    val history = seen.filterNot { it == previous }.takeLast(63) + "$key\t$version"
-    prefs.edit().putString("seenAlertsOrdered", history.joinToString("\n")).apply()
+    channels(context)
+    postAlert(
+      context, "t3code-dev",
+      mapOf(
+        "alert_path" to "/inbox/$id",
+        "alert_title" to "Inbox",
+        "alert_body" to openTitle(context, id, data["sealed_title"])
+      ),
+      key, INBOX_TAG
+    )
+    history.remember(version)
   }
 
   @Synchronized
