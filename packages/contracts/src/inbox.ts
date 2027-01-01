@@ -43,12 +43,16 @@ export const InboxAnswerInput = Schema.Struct({
 });
 export type InboxAnswerInput = typeof InboxAnswerInput.Type;
 export const InboxRegisterDeviceInput = Schema.Struct({
+  titleKey: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/)),
+  ),
   token: Schema.String.check(
     Schema.isMinLength(1),
     Schema.isMaxLength(4096),
     Schema.isPattern(/^[a-zA-Z0-9_:-]+$/),
   ),
 });
+export type InboxRegisterDeviceInput = typeof InboxRegisterDeviceInput.Type;
 export const InboxReadInput = Schema.Struct({ id: InboxRequestId });
 export class InboxError extends Schema.TaggedError<InboxError>()("InboxError", {
   reason: Schema.Literals(["refused", "storage"]),

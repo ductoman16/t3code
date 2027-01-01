@@ -65,7 +65,7 @@ The relay sends Android push notifications directly via FCM HTTP v1 (no Expo Pus
 
 ### Private Android inbox alerts
 
-A personal T3 server can send inbox alerts directly through its own Firebase project. The phone builds the alert locally from a request ID. No hosted activity feed is needed.
+A personal T3 server can send inbox alerts directly through its own Firebase project. The phone registers a key with its paired server. Firebase carries a request ID and an encrypted title. The phone decrypts the title locally, including when T3 is closed. Android’s notification settings control its lock-screen visibility. No hosted activity feed is needed.
 
 1. Register `com.t3tools.t3code.dev` in Firebase and enable the FCM API. Give a dedicated service account only `cloudmessaging.messages.create`.
 2. On the server, save its JSON key as `inbox-fcm-account.bin` in the T3 secrets directory with mode `0600`. Keep this key out of the repository and phone build. Restart T3.

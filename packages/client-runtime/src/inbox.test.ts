@@ -30,6 +30,24 @@ it("isolates thread filters, selections and history across servers", () => {
   expect(inboxView(rows, null, true, inboxSelection(rows[2]!)).current).toBe(rows[2]);
   expect(inboxView(rows, null, true, null).rows).toEqual([rows[2]]);
 });
+it("counts read requests until answered or withdrawn, even when viewing history", () => {
+  const rows = [
+    item,
+    { ...other, read: true },
+    { ...item, id: InboxRequestId.make("answered"), status: "answered" as const },
+    { ...item, id: InboxRequestId.make("withdrawn"), status: "withdrawn" as const },
+  ];
+  expect(inboxView(rows, null, true, null).pending).toBe(2);
+  expect(
+    inboxView(
+      rows.map((row) => ({ ...row, read: true })),
+      null,
+      false,
+      null,
+    ).pending,
+  ).toBe(2);
+  expect(inboxView(rows.slice(2), null, false, null).pending).toBe(0);
+});
 it("keeps Answered on the list after a pending request is answered elsewhere", () => {
   const answered = { ...item, status: "answered" as const };
   const notification = { requestId: item.id };

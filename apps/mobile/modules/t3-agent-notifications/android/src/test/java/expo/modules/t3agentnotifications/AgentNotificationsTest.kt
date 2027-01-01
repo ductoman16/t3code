@@ -89,6 +89,27 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
   }
 
   @Test
+  @Config(sdk = [33])
+  fun inboxShowsTheWebCryptoTitleOnlyForItsRequest() {
+    val id = "3af0acd9-39e6-4ffc-ac81-ae2d127f5dd6"
+    val key = AgentNotifications.inboxTitleKey(context)
+    assertEquals(key, AgentNotifications.inboxTitleKey(context))
+    // Web Crypto AES-GCM, request ID as associated data, 32 bytes of 0x07.
+    java.io.File(context.noBackupFilesDir, "inbox-title-key").writeBytes(ByteArray(32) { 7 })
+    val sealed = "LgSHGWdDFMN1shKkVCPcaLlOZA5jlpD6UwSPVe9Yr/k4UImHc61Mf1Fh4RvX2WrcJ6xh7gmYRzpQ"
+    AgentNotifications.receiveInbox(context, id, sealed)
+    val notification = manager.activeNotifications.single().notification
+    assertEquals("Approve the Wren update? 🐦", notification.extras.getString(Notification.EXTRA_TITLE))
+    assertEquals("t3code-dev://inbox/$id", shadowOf(notification.contentIntent).savedIntent.dataString)
+    AgentNotifications.receiveInbox(context, id.dropLast(1) + "7", sealed)
+    val summary = manager.activeNotifications.single {
+      it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
+    }.notification
+    val lines = summary.extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)!!.map { it.toString() }
+    assertEquals(setOf("Approve the Wren update? 🐦", "New inbox request"), lines.toSet())
+  }
+
+  @Test
   fun alertHistoryEvictsOnlyTheOldestEntryAfterCapacity() {
     lifecycle.currentState = Lifecycle.State.RESUMED
     for (id in 0..64) AgentNotifications.receive(context, update("alert-$id", false))

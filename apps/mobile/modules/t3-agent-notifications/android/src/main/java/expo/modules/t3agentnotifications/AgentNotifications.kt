@@ -17,13 +17,20 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.google.firebase.messaging.RemoteMessage
 import expo.modules.notifications.service.ExpoFirebaseMessagingService
+import android.util.Base64
+import java.io.File
+import java.security.GeneralSecurityException
 import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 class AgentMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
     if (remoteMessage.data["t3_kind"] == "inbox") {
       if (packageName == "com.t3tools.t3code.dev") {
-        AgentNotifications.receiveInbox(this, remoteMessage.data["request_id"])
+        AgentNotifications.receiveInbox(this, remoteMessage.data["request_id"], remoteMessage.data["sealed_title"])
       }
     } else if (remoteMessage.data["t3_kind"] == "agent_activity") {
       AgentNotifications.receive(this, remoteMessage.data)
@@ -126,10 +133,43 @@ object AgentNotifications {
 
   private val INBOX_PATH = Regex("/inbox/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", RegexOption.IGNORE_CASE)
 
+  // This installation shares its title key only with the pinned server, never with FCM.
+  private fun keyFile(context: Context) = File(context.noBackupFilesDir, "inbox-title-key")
+
   @Synchronized
-  fun receiveInbox(context: Context, id: String?) {
+  fun inboxTitleKey(context: Context): String {
+    val file = keyFile(context)
+    if (!file.exists() || file.length() != 32L) {
+      file.writeBytes(ByteArray(32).also { SecureRandom().nextBytes(it) })
+    }
+    return Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+  }
+
+  private fun openTitle(context: Context, id: String, encoded: String): String? {
+    val file = keyFile(context)
+    if (!file.exists()) return null
+    return try {
+      val bytes = Base64.decode(encoded, Base64.NO_WRAP)
+      if (bytes.size < 28) return null
+      val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+      cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(file.readBytes(), "AES"), GCMParameterSpec(128, bytes, 0, 12))
+      cipher.updateAAD(id.toByteArray())
+      String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8).takeIf { it.isNotBlank() }
+    } catch (_: GeneralSecurityException) {
+      null
+    } catch (_: IllegalArgumentException) {
+      null
+    } catch (_: java.io.IOException) {
+      null
+    }
+  }
+
+  @Synchronized
+  fun receiveInbox(context: Context, id: String?, sealedTitle: String? = null) {
+    if (id == null) return
     val path = "/inbox/$id"
     if (!INBOX_PATH.matches(path)) return
+    val title = sealedTitle?.let { openTitle(context, id, it) }
     if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
     channels(context)
     showAlert(
@@ -137,7 +177,7 @@ object AgentNotifications {
       mapOf(
         "alert_id" to "inbox:$id",
         "alert_path" to path,
-        "alert_title" to "New inbox request",
+        "alert_title" to (title ?: "New inbox request"),
         "alert_body" to "Tap to review in T3 Code."
       ),
       alertTag = INBOX_TAG
@@ -212,7 +252,7 @@ object AgentNotifications {
     alertId: String,
     alertTag: String = ALERT_TAG
   ) {
-    val title = data["alert_title"].orEmpty().take(120)
+    val title = data["alert_title"].orEmpty().take(if (alertTag == INBOX_TAG) 1024 else 120)
     // Grouped alerts list up to five 120-character thread titles.
     val body = data["alert_body"].orEmpty().take(608)
     val threadGroup = data["alert_group"]?.takeIf { it.isNotBlank() }
@@ -223,7 +263,10 @@ object AgentNotifications {
     val group = threadGroup ?: alertTag
     val notification = base(context, ALERT_CHANNEL)
       .setContentTitle(title).setContentText(body)
-      .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+      .setStyle(
+        if (alertTag == INBOX_TAG) NotificationCompat.BigTextStyle().setBigContentTitle("Inbox").bigText(title)
+        else NotificationCompat.BigTextStyle().bigText(body)
+      )
       .setAutoCancel(true)
       .setGroup(group)
       .setContentIntent(
@@ -267,11 +310,12 @@ object AgentNotifications {
     if (children.size <= 1) return
     val style = NotificationCompat.InboxStyle()
     children.forEach {
-      style.addLine(it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT))
+      val field = if (alertTag == INBOX_TAG) Notification.EXTRA_TITLE else Notification.EXTRA_TEXT
+      style.addLine(it.notification.extras.getCharSequence(field))
     }
     val summary = base(context, ALERT_CHANNEL)
-      .setContentTitle(data["alert_title"].orEmpty().take(120))
-      .setContentText(data["alert_body"].orEmpty().take(608))
+      .setContentTitle(if (alertTag == INBOX_TAG) "Inbox" else data["alert_title"].orEmpty().take(120))
+      .setContentText(if (alertTag == INBOX_TAG) data["alert_title"] else data["alert_body"].orEmpty().take(608))
       .setStyle(style)
       .setGroup(group)
       .setGroupSummary(true)

@@ -175,7 +175,7 @@ export function WorkspaceToolbar(props: {
   const inboxButton = inbox.available ? (
     <Toolbar.Button
       accessibilityLabel={gt`Inbox`}
-      icon={inbox.unread ? "tray.fill" : "tray"}
+      icon={inbox.openCount ? "tray.fill" : "tray"}
       onPress={inbox.open}
     />
   ) : null;

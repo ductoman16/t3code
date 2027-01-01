@@ -290,10 +290,10 @@ it.effect("keeps unread alerts until a paired phone receives them and retries fa
       Layer.provide(Layer.succeed(InboxService.InboxService, service)),
     );
     const disabled = Context.get(yield* Layer.build(push), InboxPush.InboxPush);
-    yield* expectRefusal(disabled.registerDevice(phone.sessionId, "unconfigured"));
+    yield* expectRefusal(disabled.registerDevice(phone.sessionId, { token: "unconfigured" }));
     yield* secrets.set("inbox-fcm-account", new TextEncoder().encode("{}"));
     const malformed = Context.get(yield* Layer.build(push), InboxPush.InboxPush);
-    yield* expectRefusal(malformed.registerDevice(phone.sessionId, "malformed"));
+    yield* expectRefusal(malformed.registerDevice(phone.sessionId, { token: "malformed" }));
     yield* secrets.set(
       "inbox-fcm-account",
       new TextEncoder().encode(
@@ -309,8 +309,8 @@ it.effect("keeps unread alerts until a paired phone receives them and retries fa
     yield* tick;
     yield* TestClock.adjust("6 minutes");
     assert.deepEqual(requests, []);
-    yield* registerDevice(phone.sessionId, "first");
-    yield* registerDevice(phone.sessionId, "rotated");
+    yield* registerDevice(phone.sessionId, { token: "first" });
+    yield* registerDevice(phone.sessionId, { token: "rotated" });
     yield* tick;
     yield* tick;
     const expected = {
@@ -334,9 +334,32 @@ it.effect("keeps unread alerts until a paired phone receives them and retries fa
     yield* tick;
     assert.equal(requests.length, 2);
     const paired = yield* sessions.issue({ subject: "new-phone" });
-    yield* registerDevice(paired.sessionId, "new");
+    const key = crypto.getRandomValues(new Uint8Array(32));
+    yield* registerDevice(paired.sessionId, {
+      token: "new",
+      titleKey: btoa(String.fromCharCode(...key)),
+    });
     yield* tick;
     assert.equal(requests.length, 3);
+    const { data } = requests[2] as {
+      data: { message: { data: { request_id: string; sealed_title: string } } };
+    };
+    const payload = data.message.data;
+    assert.deepEqual(Object.keys(payload).sort(), ["request_id", "sealed_title", "t3_kind"]);
+    const bytes = Uint8Array.from(atob(payload.sealed_title), (c) => c.charCodeAt(0));
+    const opened = yield* Effect.promise(async () => {
+      const secret = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["decrypt"]);
+      return crypto.subtle.decrypt(
+        {
+          name: "AES-GCM",
+          iv: bytes.slice(0, 12),
+          additionalData: new TextEncoder().encode(payload.request_id),
+        },
+        secret,
+        bytes.slice(12),
+      );
+    });
+    assert.equal(new TextDecoder().decode(opened), makeRequest().title);
   }).pipe(
     Effect.scoped,
     Effect.provide(

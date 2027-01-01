@@ -8,6 +8,10 @@ import { scopedThreadKey } from "./environment/scoped.ts";
 export type InboxItem = InboxSnapshotRequest & { readonly environmentId: EnvironmentId };
 export const inboxKey = (item: InboxItem) => JSON.stringify([item.environmentId, item.id]);
 
+function openRequests(items: readonly InboxItem[]) {
+  return items.filter((item) => item.status === "open");
+}
+
 export function createInboxAtom<E>(
   configs: ReturnType<typeof createEnvironmentServerConfigsAtom>,
   live: (input: {
@@ -36,7 +40,7 @@ export function createInboxAtom<E>(
       connected,
       loaded,
       failed,
-      unread: items.filter((i) => !i.read && i.status === "open").length,
+      openCount: openRequests(items).length,
     };
   }).pipe(Atom.withLabel("thread-inbox"));
 }
@@ -62,7 +66,7 @@ export function inboxView(
   selected: InboxSelection | null,
 ) {
   const scoped = scope ? items.filter((i) => scopedThreadKey(i) === scopedThreadKey(scope)) : items;
-  const pending = scoped.filter((i) => i.status === "open");
+  const pending = openRequests(scoped);
   const rows = history
     ? scoped
         .filter((i) => i.status === "answered")

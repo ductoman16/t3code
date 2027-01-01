@@ -11,6 +11,10 @@ class T3AgentNotificationsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("T3AgentNotifications")
 
+    AsyncFunction("inboxTitleKey") {
+      AgentNotifications.inboxTitleKey(requireNotNull(appContext.reactContext))
+    }
+
     Function("configure") {
         deviceId: String,
         userId: String,

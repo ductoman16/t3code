@@ -180,9 +180,9 @@ export function Inbox({
       <Button variant="ghost" onClick={() => show()}>
         <InboxIcon />
         {gt`Inbox`}{" "}
-        {data.unread > 0 && (
+        {data.openCount > 0 && (
           <span className="rounded bg-primary px-1.5 text-primary-foreground text-xs">
-            {data.unread}
+            {data.openCount}
           </span>
         )}
       </Button>

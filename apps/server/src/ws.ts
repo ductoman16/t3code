@@ -4051,8 +4051,8 @@ const layerWsRpc = (
           [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
           [WS_METHODS.inboxSubscribe]: (input) => inbox.subscribe(input.includeAnswered),
           [WS_METHODS.inboxAnswer]: (input) => inbox.answerRequest(input),
-          [WS_METHODS.inboxRegisterDevice]: ({ token }) =>
-            inboxPush.registerDevice(currentSessionId, token),
+          [WS_METHODS.inboxRegisterDevice]: (input) =>
+            inboxPush.registerDevice(currentSessionId, input),
           [WS_METHODS.inboxRead]: (input) => inbox.markRead(input.id),
           [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
             scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
