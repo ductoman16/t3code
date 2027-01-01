@@ -1,4 +1,4 @@
-import * as Briefing from "../briefing/BriefingService.ts";
+import * as Inbox from "../inbox/InboxService.ts";
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
@@ -328,7 +328,7 @@ const layerSecretRequestsProvided = SecretRequests.layer.pipe(
 const layerFeedbackStoreProvided = FeedbackStore.layer.pipe(
   Layer.provide(layerThreadManagementProvided),
 );
-const layerBriefingProvided = Briefing.layer.pipe(Layer.provide(layerThreadManagementProvided));
+const layerInboxProvided = Inbox.layer.pipe(Layer.provide(layerThreadManagementProvided));
 const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -445,9 +445,9 @@ const layerLeaves = Layer.mergeAll(
 
 export const layer = layerCore.pipe(Layer.provideMerge(layerLeaves));
 
-export const layerScheduledTask = Layer.merge(
+export const layerScheduledTasksAndInbox = Layer.merge(
   layerScheduledTaskProvided,
-  layerBriefingProvided,
+  layerInboxProvided,
 ).pipe(Layer.provide(layerLeaves));
 
 export const layerProduction = Layer.mergeAll(
@@ -457,7 +457,7 @@ export const layerProduction = Layer.mergeAll(
   layerManagedProjectFoldersProvided,
   layerThreadLaunchProvided,
   layerThreadImportProvided,
-  layerBriefingProvided,
+  layerInboxProvided,
   layerScheduledTaskProvided,
   layerWorkflowsProvided,
   layerThreadWorkspaceServiceProvided,
@@ -473,7 +473,7 @@ export const layerProduction = Layer.mergeAll(
 ).pipe(
   Layer.provide(
     ResourceCleanupService.layer.pipe(
-      Layer.provide(Layer.merge(layerScheduledTaskProvided, layerBriefingProvided)),
+      Layer.provide(Layer.merge(layerScheduledTaskProvided, layerInboxProvided)),
     ),
   ),
   Layer.provideMerge(layerLeaves),

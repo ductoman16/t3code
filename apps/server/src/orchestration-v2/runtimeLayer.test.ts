@@ -509,7 +509,7 @@ const layerBaseRuntime = Layer.mergeAll(
   ThreadCommandExecutor.layer,
 );
 
-const layerScheduledTasksForCleanup = RuntimeLayer.layerScheduledTask.pipe(
+const layerThreadDataForCleanup = RuntimeLayer.layerScheduledTasksAndInbox.pipe(
   Layer.provide(
     Layer.mergeAll(
       ManagedPolicy.layerTest(),
@@ -522,13 +522,10 @@ const layerScheduledTasksForCleanup = RuntimeLayer.layerScheduledTask.pipe(
   ),
 );
 
-const layerProjectDeletionTest = Layer.mergeAll(
-  layerBaseRuntime,
-  layerScheduledTasksForCleanup,
-).pipe(
+const layerProjectDeletionTest = Layer.mergeAll(layerBaseRuntime, layerThreadDataForCleanup).pipe(
   Layer.provideMerge(
     ResourceCleanupService.layer.pipe(
-      Layer.provide(layerScheduledTasksForCleanup),
+      Layer.provide(layerThreadDataForCleanup),
       Layer.provide(PreviewManager.layer),
       Layer.provide(layerTerminalManagerTest),
     ),

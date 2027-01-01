@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import { BriefingError } from "@t3tools/contracts/briefing";
+import { InboxError } from "@t3tools/contracts/inbox";
 import { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -17,15 +17,15 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as McpToolAccessTestkit from "../mcp/McpToolAccess.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
-import * as BriefingService from "./BriefingService.ts";
-import type { BriefingPostAskInput } from "./BriefingService.ts";
+import * as InboxService from "./InboxService.ts";
+import type { InboxPostRequestInput } from "./InboxService.ts";
 
-const projectId = ProjectId.make("project:briefing");
+const projectId = ProjectId.make("project:inbox");
 const threadId = ThreadId.make("thread:release");
 const otherThreadId = ThreadId.make("thread:other");
-const isBriefingError = Schema.is(BriefingError);
+const isInboxError = Schema.is(InboxError);
 
-const ask = (overrides: Partial<BriefingPostAskInput> = {}): BriefingPostAskInput => ({
+const makeRequest = (overrides: Partial<InboxPostRequestInput> = {}): InboxPostRequestInput => ({
   threadId,
   content: "Publish version 2?",
   title: "Approve the release notes?",
@@ -54,7 +54,7 @@ const harness = Effect.gen(function* () {
     );
   const context = yield* Layer.build(
     Layer.provideMerge(
-      BriefingService.layer,
+      InboxService.layer,
       Layer.mergeAll(
         Layer.effect(
           ThreadManagementService.ThreadManagementService,
@@ -88,7 +88,7 @@ const harness = Effect.gen(function* () {
     ),
   );
   return {
-    service: Context.get(context, BriefingService.BriefingService),
+    service: Context.get(context, InboxService.InboxService),
     busy,
     busySeen,
     failNextSend,
@@ -97,11 +97,11 @@ const harness = Effect.gen(function* () {
   };
 });
 
-const expectRefusal = <A>(effect: Effect.Effect<A, BriefingError>) =>
+const expectRefusal = <A>(effect: Effect.Effect<A, InboxError>) =>
   effect.pipe(
     Effect.flip,
     Effect.map((error) => {
-      assert.isTrue(isBriefingError(error));
+      assert.isTrue(isInboxError(error));
       return error.message;
     }),
   );
@@ -111,40 +111,40 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { service } = yield* harness;
-      const request = ask({
+      const request = makeRequest({
         choices: ["Yes", "No"],
         recommended: "Yes",
         htmlRender: { attachmentId: "demo", title: "Preview", height: 200 },
       });
-      const first = yield* service.postAsk(request);
-      assert.equal((yield* service.postAsk(request)).id, first.id);
-      yield* expectRefusal(service.postAsk({ ...request, recommended: "Maybe" }));
+      const first = yield* service.postRequest(request);
+      assert.equal((yield* service.postRequest(request)).id, first.id);
+      yield* expectRefusal(service.postRequest({ ...request, recommended: "Maybe" }));
       const alerts = Stream.runCollect(Stream.take(service.alerts, 1));
       assert.deepEqual(yield* alerts, [[{ threadId, id: first.id, createdAt: first.createdAt }]]);
       yield* service.markRead(first.id);
       assert.deepEqual(yield* alerts, [[]]);
-      assert.isTrue((yield* service.list()).asks[0]!.read);
+      assert.isTrue((yield* service.list()).requests[0]!.read);
       yield* expectRefusal(
-        service.postAsk({ ...request, replaces: first.id, threadId: otherThreadId }),
+        service.postRequest({ ...request, replaces: first.id, threadId: otherThreadId }),
       );
-      yield* expectRefusal(service.withdrawAsk({ id: first.id, threadId: otherThreadId }));
-      const revised = yield* service.postAsk({
+      yield* expectRefusal(service.withdrawRequest({ id: first.id, threadId: otherThreadId }));
+      const revised = yield* service.postRequest({
         ...request,
         replaces: first.id,
         content: "Version 3",
       });
       assert.notEqual(revised.id, first.id);
       assert.deepEqual(revised.htmlRender, request.htmlRender);
-      yield* expectRefusal(service.answerAsk({ id: first.id, answer: "Yes" }));
-      yield* service.answerAsk({ id: revised.id, answer: "Change the wording" });
-      yield* expectRefusal(service.answerAsk({ id: revised.id, answer: "Yes" }));
-      assert.deepEqual((yield* service.list()).asks, []);
+      yield* expectRefusal(service.answerRequest({ id: first.id, answer: "Yes" }));
+      yield* service.answerRequest({ id: revised.id, answer: "Change the wording" });
+      yield* expectRefusal(service.answerRequest({ id: revised.id, answer: "Yes" }));
+      assert.deepEqual((yield* service.list()).requests, []);
       assert.deepEqual(
-        (yield* service.list(undefined, true)).asks.map((a) => a.answer),
+        (yield* service.list(undefined, true)).requests.map((a) => a.answer),
         ["Change the wording"],
       );
       yield* service.deleteForThread(threadId);
-      assert.deepEqual((yield* service.list(undefined, true)).asks, []);
+      assert.deepEqual((yield* service.list(undefined, true)).requests, []);
     }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
 it.effect("keeps its migrations in its own ledger", () =>
@@ -163,8 +163,8 @@ it.effect("keeps its migrations in its own ledger", () =>
 it.effect("delivers an idle thread's answer as one queued message", () =>
   Effect.gen(function* () {
     const { service, sends, tick } = yield* harness;
-    const posted = yield* service.postAsk(ask());
-    yield* service.answerAsk({ id: posted.id, answer: "Yes, publish it" });
+    const posted = yield* service.postRequest(makeRequest());
+    yield* service.answerRequest({ id: posted.id, answer: "Yes, publish it" });
     yield* tick;
     const sent = yield* Queue.take(sends);
     assert.equal(
@@ -176,8 +176,8 @@ it.effect("delivers an idle thread's answer as one queued message", () =>
       [threadId, projectId, "queue", "user"],
     );
     assert.equal(
-      sent.messageId.replace("briefing-message:", ""),
-      sent.commandId.replace("briefing:", ""),
+      sent.messageId.replace("inbox-message:", ""),
+      sent.commandId.replace("inbox:", ""),
     );
   }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
@@ -187,11 +187,11 @@ it.effect("holds a busy thread's answers and then sends them all in one message"
     yield* TestClock.setTime(Date.parse("2026-11-29T12:00:00.000Z"));
     const { service, busy, busySeen, sends, tick } = yield* harness;
     yield* Ref.set(busy, true);
-    const first = yield* service.postAsk(ask());
-    const second = yield* service.postAsk(ask({ title: "Ship on Friday?" }));
-    yield* service.answerAsk({ id: first.id, answer: "Yes" });
+    const first = yield* service.postRequest(makeRequest());
+    const second = yield* service.postRequest(makeRequest({ title: "Ship on Friday?" }));
+    yield* service.answerRequest({ id: first.id, answer: "Yes" });
     yield* TestClock.adjust("1 second");
-    yield* service.answerAsk({ id: second.id, answer: "No" });
+    yield* service.answerRequest({ id: second.id, answer: "No" });
     yield* tick;
     yield* Deferred.await(busySeen);
     yield* Ref.set(busy, false);
@@ -214,8 +214,8 @@ it.effect("resends a claimed but unconfirmed delivery with the same ids", () =>
   Effect.gen(function* () {
     const { service, failNextSend, sends, tick } = yield* harness;
     yield* Ref.set(failNextSend, true);
-    const posted = yield* service.postAsk(ask());
-    yield* service.answerAsk({ id: posted.id, answer: "Yes" });
+    const posted = yield* service.postRequest(makeRequest());
+    yield* service.answerRequest({ id: posted.id, answer: "Yes" });
     yield* tick;
     const failed = yield* Queue.take(sends);
     yield* tick;
@@ -225,11 +225,32 @@ it.effect("resends a claimed but unconfirmed delivery with the same ids", () =>
       [failed.commandId, failed.messageId, failed.text],
     );
     // A confirmed delivery is not resent: the next answer goes out alone, under new ids.
-    const next = yield* service.postAsk(ask({ title: "Ship on Friday?" }));
-    yield* service.answerAsk({ id: next.id, answer: "No" });
+    const next = yield* service.postRequest(makeRequest({ title: "Ship on Friday?" }));
+    yield* service.answerRequest({ id: next.id, answer: "No" });
     yield* tick;
     const later = yield* Queue.take(sends);
     assert.equal(later.text, `Inbox answers:\n\n- [${next.id}] Ship on Friday? → No`);
     assert.notEqual(later.commandId, failed.commandId);
+  }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("keeps listening for inbox alerts after a failed read", () =>
+  Effect.gen(function* () {
+    const { service } = yield* harness;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`ALTER TABLE inbox_requests RENAME TO offline`;
+    const snapshots = yield* Queue.unbounded<readonly InboxService.InboxAlert[]>();
+    yield* service.alerts.pipe(
+      Stream.runForEach((rows) => Queue.offer(snapshots, rows)),
+      Effect.forkScoped,
+    );
+    yield* TestClock.adjust(0);
+    yield* sql`ALTER TABLE offline RENAME TO inbox_requests`;
+    const posted = yield* service.postRequest(makeRequest());
+    assert.deepEqual(yield* Queue.take(snapshots), [
+      { threadId, id: posted.id, createdAt: posted.createdAt },
+    ]);
+    yield* service.markRead(posted.id);
+    assert.deepEqual(yield* Queue.take(snapshots), []);
   }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );

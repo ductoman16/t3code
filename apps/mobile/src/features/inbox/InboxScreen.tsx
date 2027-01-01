@@ -1,7 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { inboxView, inboxKey, type InboxItem } from "@t3tools/client-runtime/briefing";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import {
+  inboxView,
+  inboxKey,
+  inboxSelection,
+  type InboxSelection,
+  type InboxItem,
+} from "@t3tools/client-runtime/inbox";
 import { useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -21,7 +26,7 @@ import { useOpenPullRequestReference } from "../pull-requests/useOpenPullRequest
 import { ThreadHtmlRender } from "../threads/HtmlRenderWebView";
 import { useOpenThread } from "../threads/thread-inspector-navigation";
 
-function Request({ item }: { item: InboxItem }) {
+function Request({ item, onAnswered }: { item: InboxItem; onAnswered: () => void }) {
   const gt = useGT();
   const { id, environmentId, threadId } = item;
   const styles = useMarkdownPreviewStyles();
@@ -36,10 +41,10 @@ function Request({ item }: { item: InboxItem }) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
-  const canSend = useAtomValue(serverEnvironment.briefingAnswerAsk.permissionAtom(environmentId));
-  const canRead = useAtomValue(serverEnvironment.briefingRead.permissionAtom(environmentId));
-  const read = useAtomCommand(serverEnvironment.briefingRead);
-  const send = useAtomCommand(serverEnvironment.briefingAnswerAsk);
+  const canSend = useAtomValue(serverEnvironment.inboxAnswer.permissionAtom(environmentId));
+  const canRead = useAtomValue(serverEnvironment.inboxRead.permissionAtom(environmentId));
+  const read = useAtomCommand(serverEnvironment.inboxRead);
+  const send = useAtomCommand(serverEnvironment.inboxAnswer);
   const mark = useEffectEvent(() => void read({ environmentId, input: { id } }));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronize the read receipt with the other clients
   useEffect(() => {
@@ -49,7 +54,8 @@ function Request({ item }: { item: InboxItem }) {
     if (!canSend || sending || !value.trim()) return;
     setSending(true);
     const result = await send({ environmentId, input: { id, answer: value.trim() } });
-    setFailed(result._tag !== "Success");
+    if (result._tag === "Success") onAnswered();
+    else setFailed(true);
     setSending(false);
   };
   return (
@@ -125,38 +131,30 @@ function Request({ item }: { item: InboxItem }) {
   );
 }
 
-export function BriefingRouteScreen({
-  route,
-}: StaticScreenProps<{ requestId?: string } | undefined>) {
+export function InboxScreen({ route }: StaticScreenProps<InboxSelection | undefined>) {
   const gt = useGT();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const [history, setHistory] = useState(false);
+  const params = route.params;
+  const [history, setHistory] = useState(params?.history ?? false);
   const data = useAtomValue(history ? inboxHistoryAtom : inboxAtom);
-  const requestId = route.params?.requestId;
-  const [selected, select] = useState<string | null | undefined>(undefined);
-  const linked =
-    selected === undefined && requestId
-      ? data.items.find((i) => i.id === "ask:" + requestId)
-      : undefined;
-  const selection = linked ? inboxKey(linked) : (selected ?? null);
+  const backToList = () => {
+    if (!navigation.isFocused()) return;
+    if (params?.environmentId) navigation.goBack();
+    else navigation.dispatch(StackActions.replace("Inbox"));
+  };
   const [scope, setScope] = useState<InboxItem | null>(null);
-  const { rows, current, pending } = inboxView(data.items, scope, history, selection);
+  const { rows, current, pending, threads } = inboxView(data.items, scope, history, params ?? null);
   const [filters, setFilters] = useState(false);
-  const threads = new Map(data.items.map((i) => [scopedThreadKey(i), i]));
   const pick = (i: InboxItem | null) => {
     setScope(i);
-    select(null);
     setFilters(false);
   };
   return (
     <View className="flex-1 bg-screen">
       <AppBar
         title={current ? gt`Request` : gt`Inbox (${{ pending }})`}
-        onBack={() => {
-          if (current) select(null);
-          else navigation.goBack();
-        }}
+        onBack={current ? backToList : () => navigation.goBack()}
       />
       <ScreenScrollView
         key={current ? inboxKey(current) : "list"}
@@ -170,7 +168,7 @@ export function BriefingRouteScreen({
           <Text className="text-foreground">{gt`Some inboxes couldn’t be loaded.`}</Text>
         ) : null}
         {current ? (
-          <Request item={current} />
+          <Request item={current} onAnswered={backToList} />
         ) : (
           <>
             <View className="flex-row items-center justify-between gap-2">
@@ -186,10 +184,7 @@ export function BriefingRouteScreen({
               <Button
                 tone="secondary"
                 label={history ? gt`Pending` : gt`Answered`}
-                onPress={() => {
-                  setHistory(!history);
-                  select(null);
-                }}
+                onPress={() => setHistory(!history)}
               />
             </View>
             {filters ? (
@@ -209,7 +204,7 @@ export function BriefingRouteScreen({
                 <Pressable
                   accessibilityRole="button"
                   key={inboxKey(i)}
-                  onPress={() => select(inboxKey(i))}
+                  onPress={() => navigation.dispatch(StackActions.push("Inbox", inboxSelection(i)))}
                   className="gap-2 rounded-xl border border-border bg-card p-4"
                 >
                   <View className="flex-row items-center gap-2">

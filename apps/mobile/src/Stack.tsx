@@ -1,4 +1,4 @@
-import { BriefingRouteScreen } from "./features/briefing/BriefingRouteScreen";
+import { InboxScreen } from "./features/inbox/InboxScreen";
 import { isDraftThreadRoute } from "./features/threads/thread-route-state";
 import { ComponentCatalogScreen } from "./features/development/ComponentCatalogScreen";
 import { PullRequestGuideStopScreen } from "./features/pull-requests/guide/PullRequestGuideScreen";
@@ -907,7 +907,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
       options: sheetRoute({ detent: 0.65, androidMaxDetent: 0.95 }),
     }),
     Inbox: createNativeStackScreen({
-      screen: BriefingRouteScreen,
+      screen: InboxScreen,
       getId: ({ params }) => params?.requestId,
       linking: "inbox/:requestId?",
       options: pageRoute(),

@@ -1,5 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import { inboxView, inboxKey, type InboxItem } from "@t3tools/client-runtime/briefing";
+import {
+  inboxView,
+  inboxKey,
+  inboxSelection,
+  type InboxSelection,
+  type InboxItem,
+} from "@t3tools/client-runtime/inbox";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react";
@@ -9,21 +15,23 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { inboxAtom, inboxHistoryAtom } from "../../state/inbox";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { textDirection } from "~/textDirection";
+import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from "../ui/select";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Textarea } from "../ui/textarea";
 import ChatMarkdown from "../ChatMarkdown";
 import { HtmlRenderFrame } from "../chat/HtmlRenderFrame";
-import { useInboxNotifications } from "./useBriefing";
+import { useInboxNotifications } from "./useInboxNotifications";
 
 function Request({ item, discuss }: { item: InboxItem; discuss: () => void }) {
   const gt = useGT();
   const { environmentId, id } = item;
   const threadRef = scopeThreadRef(environmentId, item.threadId);
-  const canAnswer = useAtomValue(serverEnvironment.briefingAnswerAsk.permissionAtom(environmentId));
-  const canRead = useAtomValue(serverEnvironment.briefingRead.permissionAtom(environmentId));
-  const read = useAtomCommand(serverEnvironment.briefingRead);
-  const send = useAtomCommand(serverEnvironment.briefingAnswerAsk);
+  const canAnswer = useAtomValue(serverEnvironment.inboxAnswer.permissionAtom(environmentId));
+  const canRead = useAtomValue(serverEnvironment.inboxRead.permissionAtom(environmentId));
+  const read = useAtomCommand(serverEnvironment.inboxRead);
+  const send = useAtomCommand(serverEnvironment.inboxAnswer);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -42,13 +50,17 @@ function Request({ item, discuss }: { item: InboxItem; discuss: () => void }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-4 break-words p-4 sm:p-6">
       <div className="flex items-center gap-2 text-muted-foreground text-xs">
-        <span className="min-w-0 flex-1 truncate">{item.threadTitle}</span>
+        <span dir={textDirection(item.threadTitle)} className="min-w-0 flex-1 truncate">
+          {item.threadTitle}
+        </span>
         <Button size="compact" variant="ghost" onClick={discuss}>
           <MessageCircleIcon />
           {gt`Discuss`}
         </Button>
       </div>
-      <h2 className="font-semibold text-xl tracking-tight">{item.title}</h2>
+      <h2 dir={textDirection(item.title)} className="font-semibold text-xl tracking-tight">
+        {item.title}
+      </h2>
       <ChatMarkdown
         text={item.content}
         cwd={undefined}
@@ -129,7 +141,7 @@ export function Inbox({
   const [open, setOpen] = useState(false);
   const [history, setHistory] = useState(false);
   const data = useAtomValue(open && history ? inboxHistoryAtom : inboxAtom);
-  const [selected, select] = useState<string | null>(null);
+  const [selected, select] = useState<InboxSelection | null>(null);
   const [scope, setScope] = useState<InboxItem | null>(null);
   const wide = useMediaQuery("sm");
   function showList(nextScope: InboxItem | null, nextHistory: boolean, item?: InboxItem) {
@@ -139,18 +151,29 @@ export function Inbox({
     const first =
       item ??
       (wide && !nextHistory ? inboxView(data.items, nextScope, false, null).rows[0] : undefined);
-    select(first ? inboxKey(first) : null);
+    select(first ? inboxSelection(first) : null);
   }
   function show(item?: InboxItem) {
     showList(null, false, item);
     setOpen(true);
   }
   useInboxNotifications(show);
-  const { rows, pending, current: chosen } = inboxView(data.items, scope, history, selected);
+  const {
+    rows,
+    pending,
+    threads,
+    current: chosen,
+  } = inboxView(data.items, scope, history, selected);
   const current = chosen ?? (wide && history ? rows[0] : undefined);
-  const threads = new Map(data.items.map((i) => [scopedThreadKey(i), i]));
   const active = scope ? scopedThreadKey(scope) : "";
-  if (scope && !threads.has(active)) threads.set(active, scope);
+  const options = [
+    { value: "", label: gt`All threads` },
+    ...[...threads].map(([value, i]) => ({
+      value,
+      label:
+        currentThread && scopedThreadKey(currentThread) === value ? gt`This thread` : i.threadTitle,
+    })),
+  ];
   if (!data.connected.length) return null;
   return (
     <>
@@ -172,23 +195,26 @@ export function Inbox({
             <DialogTitle>
               {gt`Inbox`} · {pending}
             </DialogTitle>
-            <select
-              aria-label={gt`Filter by thread`}
+            <Select
+              items={options}
               value={active}
-              className="min-w-20 flex-1 truncate bg-transparent text-sm"
-              onChange={(e) => {
-                showList(threads.get(e.target.value) ?? null, history);
-              }}
+              onValueChange={(value) => showList(threads.get(value ?? "") ?? null, history)}
             >
-              <option value="">{gt`All threads`}</option>
-              {[...threads].map(([key, i]) => (
-                <option key={key} value={key}>
-                  {currentThread && scopedThreadKey(currentThread) === key
-                    ? gt`This thread`
-                    : i.threadTitle}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                aria-label={gt`Filter by thread`}
+                className="min-w-20 flex-1"
+                size="sm"
+              >
+                <SelectValue dir={textDirection(scope?.threadTitle ?? "")} />
+              </SelectTrigger>
+              <SelectPopup>
+                {options.map(({ value, label }) => (
+                  <SelectItem key={value} value={value}>
+                    <span dir={textDirection(label)}>{label}</span>
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
             <Button
               size="compact"
               aria-label={history ? gt`Pending` : gt`Answered`}
@@ -214,14 +240,18 @@ export function Inbox({
                   key={inboxKey(i)}
                   aria-current={i === current}
                   className="mb-1 flex w-full flex-col gap-1 rounded-lg p-3 text-start text-sm hover:bg-muted aria-current:bg-accent"
-                  onClick={() => select(inboxKey(i))}
+                  onClick={() => select(inboxSelection(i))}
                 >
                   <span className="flex w-full items-center gap-2 text-muted-foreground text-xs">
                     {!i.read && <span className="size-2 rounded-full bg-primary" />}
-                    <span className="min-w-0 flex-1 truncate">{i.threadTitle}</span>
+                    <span dir={textDirection(i.threadTitle)} className="min-w-0 flex-1 truncate">
+                      {i.threadTitle}
+                    </span>
                     <time dateTime={i.createdAt}>{new Date(i.createdAt).toLocaleDateString()}</time>
                   </span>
-                  <span className="line-clamp-2 font-medium">{i.title}</span>
+                  <span dir={textDirection(i.title)} className="line-clamp-2 font-medium">
+                    {i.title}
+                  </span>
                 </button>
               ))}
               {!rows.length && (

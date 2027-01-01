@@ -309,18 +309,17 @@ const makeTestRelay = Effect.fnUntraced(function* (
 });
 
 const firstRequest = {
-  id: "ask:12345678-1234-4567-8901-123456789abc",
+  id: "12345678-1234-4567-8901-123456789abc",
   createdAt: "2026-10-01T00:00:00.000Z",
 };
 const nextRequest = {
-  id: "ask:22345678-1234-4567-8901-123456789abc",
+  id: "22345678-1234-4567-8901-123456789abc",
   createdAt: "2026-10-01T00:03:00.000Z",
 };
 
 const startInboxRelay = Effect.fnUntraced(function* (thread: OrchestrationV2ThreadShell) {
   const pulls = yield* Queue.unbounded<void>();
-  const events =
-    yield* Queue.unbounded<readonly import("../briefing/BriefingService.ts").InboxAlert[]>();
+  const events = yield* Queue.unbounded<readonly import("../inbox/InboxService.ts").InboxAlert[]>();
   const alerts = Stream.fromEffectRepeat(
     Queue.offer(pulls, undefined).pipe(Effect.andThen(Queue.take(events))),
   );

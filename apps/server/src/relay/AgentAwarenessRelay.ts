@@ -1,5 +1,4 @@
-import { BriefingService, type InboxAlert } from "../briefing/BriefingService.ts";
-import type { BriefingError } from "@t3tools/contracts/briefing";
+import { InboxService, type InboxAlert } from "../inbox/InboxService.ts";
 import { makeForegroundWorkTracker } from "../orchestration-v2/foregroundWork.ts";
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
 import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -407,7 +406,7 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
         phase: "waiting_for_input",
         headline: "New inbox request",
         updatedAt: input.inbox.createdAt,
-        deepLink: `/inbox/${input.inbox.id.slice(4)}`,
+        deepLink: `/inbox/${input.inbox.id}`,
       },
       subagentWait: null,
       waitRequestId: input.inbox.id,
@@ -483,7 +482,7 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
 }
 
 export interface AgentAwarenessSource {
-  readonly alerts?: Stream.Stream<readonly InboxAlert[], BriefingError>;
+  readonly alerts: Stream.Stream<readonly InboxAlert[]>;
   readonly threads: Pick<
     ThreadManagement.ThreadManagementService["Service"],
     "getAgentAwarenessSnapshot" | "streamReactorEvents"
@@ -495,7 +494,7 @@ export interface AgentAwarenessSource {
 export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(function* ({
   threads,
   projects,
-  alerts = Stream.empty,
+  alerts,
 }: AgentAwarenessSource) {
   let inboxByThread = new Map<ThreadId, InboxAlert & { announced: boolean }>();
   const secrets = yield* ServerSecretStore.ServerSecretStore;
@@ -1302,7 +1301,6 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
             );
             return Effect.forEach(changed, enqueueThreadPublish, { discard: true });
           }),
-          Effect.catch((error) => Effect.logWarning("Inbox notification stream failed", { error })),
         ),
       );
       const isForegroundItem = makeForegroundWorkTracker();
@@ -1336,7 +1334,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
 export const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
-  const { alerts } = yield* BriefingService;
+  const { alerts } = yield* InboxService;
   return yield* makeWithSource({ threads, projects, alerts });
 });
 

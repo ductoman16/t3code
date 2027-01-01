@@ -1,4 +1,4 @@
-import { useInboxButton } from "../../briefing/useBriefing";
+import { useInboxButton } from "../../inbox/useInboxButton";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../../state/active-new-task";
 import { Toolbar } from "../../../components/ui/Toolbar";

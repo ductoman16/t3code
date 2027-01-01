@@ -1,4 +1,4 @@
-import { Inbox } from "./briefing/Inbox";
+import { Inbox } from "./inbox/Inbox";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";

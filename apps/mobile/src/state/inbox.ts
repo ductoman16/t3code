@@ -1,11 +1,8 @@
-import { createInboxAtom } from "@t3tools/client-runtime/briefing";
+import { createInboxAtom } from "@t3tools/client-runtime/inbox";
 import { serverEnvironment, environmentServerConfigsAtom } from "./server";
-export const inboxAtom = createInboxAtom(
-  environmentServerConfigsAtom,
-  serverEnvironment.briefingLive,
-);
+export const inboxAtom = createInboxAtom(environmentServerConfigsAtom, serverEnvironment.inboxLive);
 export const inboxHistoryAtom = createInboxAtom(
   environmentServerConfigsAtom,
-  serverEnvironment.briefingLive,
+  serverEnvironment.inboxLive,
   true,
 );

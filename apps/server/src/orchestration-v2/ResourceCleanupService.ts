@@ -1,4 +1,4 @@
-import * as Briefing from "../briefing/BriefingService.ts";
+import * as Inbox from "../inbox/InboxService.ts";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -27,7 +27,7 @@ export class ResourceCleanupError extends Schema.TaggedError<ResourceCleanupErro
       "device",
       "attachment",
       "scheduled-tasks",
-      "briefing",
+      "inbox",
     ]),
     threadId: Schema.optional(Schema.String),
     attachmentId: Schema.optional(Schema.String),
@@ -37,6 +37,7 @@ export class ResourceCleanupError extends Schema.TaggedError<ResourceCleanupErro
 
 export class ResourceCleanupService extends Context.Reference<{
   readonly cleanupScheduledTasks: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
+  readonly cleanupInbox: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
   readonly cleanupTerminals: (threadId: string) => Effect.Effect<void, ResourceCleanupError>;
   readonly cleanupPreviews: (threadId: string) => Effect.Effect<void, ResourceCleanupError>;
   /** Releases the thread's device claims, as `device_close` does; the devices stay booted. */
@@ -47,6 +48,7 @@ export class ResourceCleanupService extends Context.Reference<{
 }>("t3/orchestration-v2/ResourceCleanupService", {
   defaultValue: () => ({
     cleanupScheduledTasks: () => Effect.void,
+    cleanupInbox: () => Effect.void,
     cleanupTerminals: () => Effect.void,
     cleanupPreviews: () => Effect.void,
     cleanupDevices: () => Effect.void,
@@ -62,26 +64,29 @@ export const layer = Layer.effect(
     const devices = yield* DeviceService.DeviceService;
     const fileSystem = yield* FileSystem.FileSystem;
     const config = yield* ServerConfig.ServerConfig;
-    const briefing = yield* Briefing.BriefingService;
+    const inbox = yield* Inbox.InboxService;
     const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
     return {
       cleanupScheduledTasks: Effect.fn("ResourceCleanupService.cleanupScheduledTasks")(function (
         threadId: ThreadId,
       ) {
-        return scheduledTasks.deleteForThread(threadId).pipe(
-          Effect.mapError(
-            (cause) => new ResourceCleanupError({ operation: "scheduled-tasks", threadId, cause }),
-          ),
-          Effect.andThen(
-            briefing
-              .deleteForThread(threadId)
-              .pipe(
-                Effect.mapError(
-                  (cause) => new ResourceCleanupError({ operation: "briefing", threadId, cause }),
-                ),
-              ),
-          ),
-        );
+        return scheduledTasks
+          .deleteForThread(threadId)
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new ResourceCleanupError({ operation: "scheduled-tasks", threadId, cause }),
+            ),
+          );
+      }),
+      cleanupInbox: Effect.fn("ResourceCleanupService.cleanupInbox")(function (threadId: ThreadId) {
+        return inbox
+          .deleteForThread(threadId)
+          .pipe(
+            Effect.mapError(
+              (cause) => new ResourceCleanupError({ operation: "inbox", threadId, cause }),
+            ),
+          );
       }),
       cleanupTerminals: Effect.fn("ResourceCleanupService.cleanupTerminals")(function (
         threadId: string,

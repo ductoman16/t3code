@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { inboxView, inboxKey, type InboxItem } from "@t3tools/client-runtime/briefing";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { inboxView, inboxKey, inboxSelection, type InboxItem } from "@t3tools/client-runtime/inbox";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { msg } from "gt-i18n";
 import { type StackNavigationProp, useRoute, useNavigation } from "nitro-ui-navigation";
@@ -33,7 +33,7 @@ export function InboxButton() {
     />
   );
 }
-function Request({ item }: { item: InboxItem }) {
+function Request({ item, onAnswered }: { item: InboxItem; onAnswered: () => void }) {
   const m = useMessages();
   const theme = useTheme();
   const { environmentId, threadId, id } = item;
@@ -41,13 +41,13 @@ function Request({ item }: { item: InboxItem }) {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const permitted = useAtomValue(serverEnvironment.briefingAnswerAsk.permissionAtom(environmentId));
-  const canRead = useAtomValue(serverEnvironment.briefingRead.permissionAtom(environmentId));
+  const permitted = useAtomValue(serverEnvironment.inboxAnswer.permissionAtom(environmentId));
+  const canRead = useAtomValue(serverEnvironment.inboxRead.permissionAtom(environmentId));
   useEffect(() => {
     if (canRead && !item.read)
       void runAtomCommand(
         appAtomRegistry,
-        serverEnvironment.briefingRead,
+        serverEnvironment.inboxRead,
         { environmentId, input: { id } },
         { label: "inbox read" },
       );
@@ -57,12 +57,13 @@ function Request({ item }: { item: InboxItem }) {
     setBusy(true);
     const result = await runAtomCommand(
       appAtomRegistry,
-      serverEnvironment.briefingAnswerAsk,
+      serverEnvironment.inboxAnswer,
       { environmentId, input: { id, answer: answer.trim() } },
       { label: "inbox answer" },
     );
     setBusy(false);
-    setFailed(result._tag !== "Success");
+    if (result._tag === "Success") onAnswered();
+    else setFailed(true);
   };
   return (
     <View layout={{ gap: 12 }}>
@@ -130,26 +131,24 @@ function Request({ item }: { item: InboxItem }) {
 }
 
 export function InboxScreen() {
-  const [history, setHistory] = useState(false);
+  const nav = useNavigation<StackNavigationProp<DetailRoutes>>();
+  const params = useRoute().params as DetailRoutes["Inbox"];
+  const [history, setHistory] = useState(params?.history ?? false);
   const data = useAtomValue(history ? inboxHistoryAtom : inboxAtom);
   const m = useMessages();
   const theme = useTheme();
-  const requestId = (useRoute().params as DetailRoutes["Inbox"])?.requestId;
-  const [selected, select] = useState<string | null | undefined>(undefined);
-  const linked =
-    selected === undefined && requestId
-      ? data.items.find((i) => i.id === "ask:" + requestId)
-      : undefined;
-  const selection = linked ? inboxKey(linked) : (selected ?? null);
+  const backToList = () => {
+    if (!nav.isFocused()) return;
+    if (params?.environmentId) nav.goBack();
+    else nav.replace("Inbox", undefined);
+  };
   const [scope, setScope] = useState<InboxItem | null>(null);
   const [filters, setFilters] = useState(false);
-  const view = inboxView(data.items, scope, history, selection);
+  const view = inboxView(data.items, scope, history, params ?? null);
   const choose = (i: InboxItem | null) => {
     setFilters(false);
     setScope(i);
-    select(null);
   };
-  const threads = new Map(data.items.map((i) => [scopedThreadKey(i), i]));
   return (
     <ScrollPage lazy gap={12} background={theme.screen}>
       {data.failed.length ? (
@@ -157,8 +156,8 @@ export function InboxScreen() {
       ) : null}
       {view.current ? (
         <>
-          <Button label={m(msg("All requests"))} tone="text" onPress={() => select(null)} />
-          <Request key={inboxKey(view.current)} item={view.current} />
+          <Button label={m(msg("All requests"))} tone="text" onPress={backToList} />
+          <Request key={inboxKey(view.current)} item={view.current} onAnswered={backToList} />
         </>
       ) : (
         <>
@@ -170,7 +169,7 @@ export function InboxScreen() {
           {filters ? (
             <>
               <Button label={m(msg("All threads"))} onPress={() => choose(null)} />
-              {[...threads].map(([key, i]) => (
+              {[...view.threads].map(([key, i]) => (
                 <Button key={key} label={i.threadTitle} tone="text" onPress={() => choose(i)} />
               ))}
             </>
@@ -178,16 +177,13 @@ export function InboxScreen() {
           <Button
             label={history ? m(msg("Pending")) : m(msg("Answered"))}
             tone="text"
-            onPress={() => {
-              setHistory(!history);
-              select(null);
-            }}
+            onPress={() => setHistory(!history)}
           />
           {view.rows.map((i) => (
             <Pressable
               key={inboxKey(i)}
               onPress={() => {
-                select(inboxKey(i));
+                nav.push("Inbox", inboxSelection(i));
               }}
             >
               <View

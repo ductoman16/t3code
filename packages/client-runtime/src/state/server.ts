@@ -1787,9 +1787,9 @@ export function createServerEnvironmentAtoms<R, E>(
         return Atom.make((get) => snapshot(get)?.definition?.revision);
       },
     }),
-    briefingLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:server:briefing:live",
-      tag: WS_METHODS.briefingSubscribe,
+    inboxLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:inbox:live",
+      tag: WS_METHODS.inboxSubscribe,
     }),
     scheduledTasksLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:scheduled-tasks:live",
@@ -2208,17 +2208,17 @@ export function createServerEnvironmentAtoms<R, E>(
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),
-    briefingAnswerAsk: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:briefing:AnswerAsk",
-      tag: WS_METHODS.briefingAnswerAsk,
+    inboxAnswer: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:inbox:Answer",
+      tag: WS_METHODS.inboxAnswer,
       concurrency: {
         mode: "singleFlight",
         key: ({ environmentId, input }) => JSON.stringify([environmentId, input.id]),
       },
     }),
-    briefingRead: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:briefing:Read",
-      tag: WS_METHODS.briefingRead,
+    inboxRead: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:inbox:Read",
+      tag: WS_METHODS.inboxRead,
       concurrency: {
         mode: "singleFlight",
         key: ({ environmentId, input }) => JSON.stringify([environmentId, input.id]),

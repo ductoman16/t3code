@@ -1,10 +1,10 @@
 import {
-  BriefingSnapshot,
-  BriefingAnswerAskInput,
-  BriefingReadInput,
-  BriefingAsk,
-  BriefingError,
-} from "./briefing.ts";
+  InboxSnapshot,
+  InboxAnswerInput,
+  InboxReadInput,
+  InboxRequest,
+  InboxError,
+} from "./inbox.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -729,9 +729,9 @@ export const WS_METHODS = {
   workflowsSaveDefinition: "workflows.saveDefinition",
   workflowsDeleteDefinition: "workflows.deleteDefinition",
 
-  briefingSubscribe: "briefing.subscribe",
-  briefingAnswerAsk: "briefing.answer",
-  briefingRead: "briefing.read",
+  inboxSubscribe: "inbox.subscribe",
+  inboxAnswer: "inbox.answer",
+  inboxRead: "inbox.read",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
@@ -2695,21 +2695,21 @@ const WsWorkflowsDeleteDefinitionRpc = Rpc.make(WS_METHODS.workflowsDeleteDefini
   error: EnvironmentAuthorizationError,
 });
 
-const WsBriefingSubscribeRpc = Rpc.make(WS_METHODS.briefingSubscribe, {
+const WsInboxSubscribeRpc = Rpc.make(WS_METHODS.inboxSubscribe, {
   payload: Schema.Struct({ includeAnswered: Schema.optionalKey(Schema.Boolean) }),
-  success: BriefingSnapshot,
-  error: Schema.Union([BriefingError, EnvironmentAuthorizationError]),
+  success: InboxSnapshot,
+  error: Schema.Union([InboxError, EnvironmentAuthorizationError]),
   stream: true,
 });
-const WsBriefingAnswerAskRpc = Rpc.make(WS_METHODS.briefingAnswerAsk, {
-  payload: BriefingAnswerAskInput,
-  success: BriefingAsk,
-  error: Schema.Union([BriefingError, EnvironmentAuthorizationError]),
+const WsInboxAnswerRpc = Rpc.make(WS_METHODS.inboxAnswer, {
+  payload: InboxAnswerInput,
+  success: InboxRequest,
+  error: Schema.Union([InboxError, EnvironmentAuthorizationError]),
 });
-const WsBriefingReadRpc = Rpc.make(WS_METHODS.briefingRead, {
-  payload: BriefingReadInput,
+const WsInboxReadRpc = Rpc.make(WS_METHODS.inboxRead, {
+  payload: InboxReadInput,
   success: Schema.Void,
-  error: Schema.Union([BriefingError, EnvironmentAuthorizationError]),
+  error: Schema.Union([InboxError, EnvironmentAuthorizationError]),
 });
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
@@ -2939,9 +2939,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,
   WsScheduledTasksDeleteRpc,
-  WsBriefingSubscribeRpc,
-  WsBriefingAnswerAskRpc,
-  WsBriefingReadRpc,
+  WsInboxSubscribeRpc,
+  WsInboxAnswerRpc,
+  WsInboxReadRpc,
   WsScheduledTasksRunNowRpc,
   WsScheduledTasksRotateWebhookTokenRpc,
   WsSecretsAnswerRequestRpc,

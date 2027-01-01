@@ -1,9 +1,9 @@
 import { it, expect } from "vite-plus/test";
 import { ThreadId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { BriefingAskId } from "@t3tools/contracts/briefing";
-import { inboxArrivals, inboxView, inboxKey, type InboxItem } from "./briefing.ts";
+import { InboxRequestId } from "@t3tools/contracts/inbox";
+import { inboxArrivals, inboxView, inboxSelection, type InboxItem } from "./inbox.ts";
 const item: InboxItem = {
-  id: BriefingAskId.make("ask"),
+  id: InboxRequestId.make("request"),
   environmentId: EnvironmentId.make("a"),
   threadId: ThreadId.make("same"),
   threadTitle: "Wren",
@@ -18,13 +18,16 @@ it("isolates thread filters, selections and history across servers", () => {
   const rows = [
     item,
     other,
-    { ...item, status: "answered" as const, id: BriefingAskId.make("old") },
+    { ...item, status: "answered" as const, id: InboxRequestId.make("old") },
   ];
-  expect(inboxView(rows, item, false, inboxKey(other))).toEqual({
+  expect(inboxView(rows, item, false, inboxSelection(other))).toMatchObject({
     rows: [item],
     pending: 1,
     current: undefined,
   });
+  expect([...inboxView([other], item, false, null).threads.values()]).toEqual([other, item]);
+  expect(inboxView(rows, null, false, { requestId: item.id }).current).toBe(item);
+  expect(inboxView(rows, null, true, inboxSelection(rows[2]!)).current).toBe(rows[2]);
   expect(inboxView(rows, null, true, null).rows).toEqual([rows[2]]);
 });
 it("alerts once for a new request, never on connection, replay, or read", () => {
@@ -32,7 +35,7 @@ it("alerts once for a new request, never on connection, replay, or read", () => 
   const loaded = [item.environmentId];
   expect(diff({ loaded, items: [item] })).toEqual([]);
   const both = [...loaded, other.environmentId];
-  const fresh = { ...item, id: BriefingAskId.make("new") };
+  const fresh = { ...item, id: InboxRequestId.make("new") };
   const items = [item, other, fresh];
   expect(diff({ loaded: both, items })).toEqual([fresh]);
   expect(diff({ loaded: both, items })).toEqual([]);

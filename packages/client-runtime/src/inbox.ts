@@ -1,12 +1,11 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { BriefingSnapshot, BriefingSnapshotAsk } from "@t3tools/contracts/briefing";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { InboxSnapshot, InboxSnapshotRequest } from "@t3tools/contracts/inbox";
 import * as Atom from "effect/reactivity/Atom";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { createEnvironmentServerConfigsAtom } from "./state/shell.ts";
 import { scopedThreadKey } from "./environment/scoped.ts";
 
-export type InboxItem = BriefingSnapshotAsk & { readonly environmentId: EnvironmentId };
+export type InboxItem = InboxSnapshotRequest & { readonly environmentId: EnvironmentId };
 export const inboxKey = (item: InboxItem) => JSON.stringify([item.environmentId, item.id]);
 
 export function createInboxAtom<E>(
@@ -14,7 +13,7 @@ export function createInboxAtom<E>(
   live: (input: {
     environmentId: EnvironmentId;
     input: { includeAnswered?: boolean };
-  }) => Atom.Atom<AsyncResult.AsyncResult<BriefingSnapshot, E>>,
+  }) => Atom.Atom<AsyncResult.AsyncResult<InboxSnapshot, E>>,
   includeAnswered = false,
 ) {
   return Atom.make((get) => {
@@ -23,13 +22,13 @@ export function createInboxAtom<E>(
     const loaded: EnvironmentId[] = [];
     const failed: EnvironmentId[] = [];
     for (const [environmentId, config] of get(configs)) {
-      if (!config.environment.capabilities.briefing) continue;
+      if (!config.environment.capabilities.inbox) continue;
       connected.push(environmentId);
       const result = get(live({ environmentId, input: { includeAnswered } }));
       if (AsyncResult.isFailure(result)) failed.push(environmentId);
       if (!AsyncResult.isSuccess(result)) continue;
       loaded.push(environmentId);
-      for (const ask of result.value.asks) items.push({ ...ask, environmentId });
+      for (const request of result.value.requests) items.push({ ...request, environmentId });
     }
     items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return {
@@ -42,11 +41,25 @@ export function createInboxAtom<E>(
   }).pipe(Atom.withLabel("thread-inbox"));
 }
 
+export type InboxSelection = {
+  readonly requestId: string;
+  readonly environmentId?: EnvironmentId;
+  readonly history?: boolean;
+};
+
+export function inboxSelection(item: InboxItem): InboxSelection {
+  return {
+    requestId: item.id,
+    environmentId: item.environmentId,
+    history: item.status === "answered",
+  };
+}
+
 export function inboxView(
   items: readonly InboxItem[],
-  scope: ScopedThreadRef | null,
+  scope: InboxItem | null,
   history: boolean,
-  selected: string | null,
+  selected: InboxSelection | null,
 ) {
   const scoped = scope ? items.filter((i) => scopedThreadKey(i) === scopedThreadKey(scope)) : items;
   const pending = scoped.filter((i) => i.status === "open");
@@ -55,7 +68,16 @@ export function inboxView(
         .filter((i) => i.status === "answered")
         .sort((a, b) => (b.answeredAt ?? "").localeCompare(a.answeredAt ?? ""))
     : pending;
-  return { rows, pending: pending.length, current: rows.find((i) => inboxKey(i) === selected) };
+  const threads = new Map(items.map((i) => [scopedThreadKey(i), i]));
+  if (scope && !threads.has(scopedThreadKey(scope))) threads.set(scopedThreadKey(scope), scope);
+  const current = selected
+    ? rows.find(
+        (i) =>
+          i.id === selected.requestId &&
+          (selected.environmentId === undefined || selected.environmentId === i.environmentId),
+      )
+    : undefined;
+  return { rows, pending: pending.length, current, threads };
 }
 
 // A newly connected environment sends its backlog first. Only later arrivals are notifications.

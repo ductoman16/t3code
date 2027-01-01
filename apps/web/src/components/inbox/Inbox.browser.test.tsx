@@ -8,8 +8,8 @@ import { RegistryContext } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { BriefingAskId } from "@t3tools/contracts/briefing";
-import type { InboxItem } from "@t3tools/client-runtime/briefing";
+import { InboxRequestId } from "@t3tools/contracts/inbox";
+import type { InboxItem } from "@t3tools/client-runtime/inbox";
 import { inboxAtom, inboxHistoryAtom } from "../../state/inbox";
 import { environmentSession } from "../../state/session";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -19,7 +19,7 @@ it("shows the list alongside the request on desktop and restores it on mobile ba
   const environmentId = EnvironmentId.make("server");
   const item: InboxItem = {
     environmentId,
-    id: BriefingAskId.make("one"),
+    id: InboxRequestId.make("one"),
     title: "Choose a release",
     threadId: ThreadId.make("wren"),
     threadTitle: "Wren",
@@ -51,7 +51,7 @@ it("shows the list alongside the request on desktop and restores it on mobile ba
           item,
           {
             ...item,
-            id: BriefingAskId.make("two"),
+            id: InboxRequestId.make("two"),
             threadId: ThreadId.make("other"),
             threadTitle: "Other",
             title: "Review notes",
@@ -82,12 +82,13 @@ it("shows the list alongside the request on desktop and restores it on mobile ba
   await expect.element(page.getByRole("button", { name: /Wait.*Recommended/ })).toBeVisible();
   await expect.element(page.getByRole("button", { name: /Review notes/ })).toBeVisible();
   const filter = page.getByRole("combobox", { name: "Filter by thread" });
-  await filter.selectOptions("Wren");
+  await filter.click();
+  await page.getByRole("option", { name: "Wren" }).click();
   const pending = registry.get(inboxAtom);
   const others = pending.items.filter((i) => i.threadId !== item.threadId);
   registry.ensureNode(inboxAtom).setInitialValue({ ...pending, items: others });
   await expect.element(page.getByText("You’re caught up")).toBeVisible();
-  await expect.element(filter).toHaveDisplayValue("Wren");
+  await expect.element(filter).toHaveTextContent("Wren");
   await page.getByRole("button", { name: "Answered" }).click();
   registry.ensureNode(inboxHistoryAtom).setInitialValue({
     ...pending,
@@ -98,7 +99,8 @@ it("shows the list alongside the request on desktop and restores it on mobile ba
   });
   await expect.element(page.getByText("Ship Friday")).toBeVisible();
   await page.getByRole("button", { name: "Pending" }).click();
-  await filter.selectOptions("All threads");
+  await filter.click();
+  await page.getByRole("option", { name: "All threads" }).click();
   await expect.element(page.getByRole("button", { name: /Review notes/ })).toBeVisible();
   registry.ensureNode(inboxAtom).setInitialValue(pending);
   await page.getByRole("button", { name: /Choose a release/ }).click();

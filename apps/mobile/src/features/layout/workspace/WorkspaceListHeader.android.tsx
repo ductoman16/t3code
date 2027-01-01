@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
 import { BackHandler, Keyboard, View, type TextInputInstance } from "react-native";
 
-import { useInboxButton } from "../../briefing/useBriefing";
+import { useInboxButton } from "../../inbox/useInboxButton";
 import { IconButton } from "../../../components/ui/IconButton";
 import { AppBar } from "../../../components/ui/AppBar";
 import { useWorkspaceConnectionState } from "../../../state/workspace";
