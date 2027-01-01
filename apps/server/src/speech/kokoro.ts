@@ -1,5 +1,3 @@
-import * as NodeModule from "node:module";
-
 /** The 82M-parameter Kokoro model the desktop app reads replies with, at the same precision. */
 const MODEL = "onnx-community/Kokoro-82M-v1.0-ONNX";
 
@@ -18,12 +16,14 @@ type Voice = NonNullable<
 
 // Imported on first use: the ONNX runtime is a large native library most servers never load.
 export async function loadKokoro(cacheDirectory: string): Promise<KokoroVoice> {
-  // The standalone server loads native dependencies from disk beside its executable.
-  const requireSpeech = NodeModule.createRequire(import.meta.url);
-  const { KokoroTTS } = requireSpeech("kokoro-js") as typeof import("kokoro-js");
-  const { env } = requireSpeech(
-    "@huggingface/transformers",
-  ) as typeof import("@huggingface/transformers");
+  // The standalone server needs file URLs. Only the ESM build of Transformers
+  // carries our patch to run without the image library sharp.
+  const [{ KokoroTTS }, { env }] = await Promise.all([
+    import(import.meta.resolve("kokoro-js")) as Promise<typeof import("kokoro-js")>,
+    import(import.meta.resolve("@huggingface/transformers")) as Promise<
+      typeof import("@huggingface/transformers")
+    >,
+  ]);
   env.cacheDir = cacheDirectory;
   const tts = await KokoroTTS.from_pretrained(MODEL, { dtype: "fp32", device: "cpu" });
   return {
