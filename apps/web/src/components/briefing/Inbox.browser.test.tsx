@@ -11,7 +11,9 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { BriefingAskId } from "@t3tools/contracts/briefing";
 import type { InboxItem } from "@t3tools/client-runtime/briefing";
 import { inboxAtom } from "../../state/inbox";
-import { serverEnvironment } from "../../state/server";
+import { environmentSession } from "../../state/session";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { AuthOrchestrationOperateScope, type AuthSessionState } from "@t3tools/contracts/auth";
 
 it("shows the list alongside the request on desktop and restores it on mobile back", async () => {
   const environmentId = EnvironmentId.make("server");
@@ -28,7 +30,17 @@ it("shows the list alongside the request on desktop and restores it on mobile ba
     choices: ["Release", "Wait"],
     recommended: "Wait",
   };
-  const allowed = serverEnvironment.briefingAnswerAsk.permissionAtom(environmentId);
+  const session = environmentSession.sessionStateAtom(environmentId);
+  const connectedSession: AuthSessionState = {
+    authenticated: true,
+    permissions: [AuthOrchestrationOperateScope],
+    auth: {
+      policy: "remote-reachable",
+      bootstrapMethods: ["one-time-token"],
+      sessionMethods: ["bearer-access-token"],
+      sessionCookieName: "t3_session",
+    },
+  };
   const registry = AtomRegistry.make({
     initialValues: [
       Atom.initialValue(inboxAtom, {
@@ -47,12 +59,12 @@ it("shows the list alongside the request on desktop and restores it on mobile ba
         ],
         unread: 0,
       }),
-      Atom.initialValue(allowed, true),
+      Atom.initialValue(session, AsyncResult.success(connectedSession)),
     ],
   });
   using _registry = { [Symbol.dispose]: () => registry.dispose() };
   registry.mount(inboxAtom);
-  registry.mount(allowed);
+  registry.mount(session);
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await using _viewport = {
     [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
