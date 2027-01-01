@@ -308,90 +308,123 @@ const makeTestRelay = Effect.fnUntraced(function* (
   };
 });
 
+const firstRequest = {
+  id: "ask:12345678-1234-4567-8901-123456789abc",
+  createdAt: "2026-10-01T00:00:00.000Z",
+};
+const nextRequest = {
+  id: "ask:22345678-1234-4567-8901-123456789abc",
+  createdAt: "2026-10-01T00:03:00.000Z",
+};
+
+const startInboxRelay = Effect.fnUntraced(function* (thread: OrchestrationV2ThreadShell) {
+  const pulls = yield* Queue.unbounded<void>();
+  const events =
+    yield* Queue.unbounded<readonly import("../briefing/BriefingService.ts").InboxAlert[]>();
+  const alerts = Stream.fromEffectRepeat(
+    Queue.offer(pulls, undefined).pipe(Effect.andThen(Queue.take(events))),
+  );
+  const { relay, publications, currentShell } = yield* makeTestRelay({ alerts });
+  yield* Ref.set(currentShell, thread);
+  yield* relay.start();
+  yield* Queue.take(pulls);
+  const updateInbox = Effect.fnUntraced(function* (request: typeof firstRequest | null) {
+    yield* Queue.offer(events, request ? [{ ...request, threadId: thread.id }] : []);
+    yield* Queue.take(pulls);
+    yield* relay.drain;
+  });
+  const updateThread = Effect.fnUntraced(function* (next: OrchestrationV2ThreadShell) {
+    yield* Ref.set(currentShell, next);
+    yield* relay.publishThread(thread.id);
+    yield* relay.drain;
+  });
+  const confirm = TestClock.adjust("5 seconds").pipe(Effect.andThen(relay.drain));
+  yield* updateInbox(firstRequest);
+  return { updateInbox, updateThread, confirm, publications };
+});
+
 describe("AgentAwarenessRelay", () => {
-  it.effect.each(["listed", "subagent", "completion"] as const)(
-    "alerts once for an inbox request (%s)",
+  it.effect.each(["listed", "subagent"] as const)(
+    "alerts once for an inbox request and clears it when read (%s)",
     (scenario) =>
       Effect.gen(function* () {
-        const pulls = yield* Queue.unbounded<void>();
-        const events =
-          yield* Queue.unbounded<readonly import("../briefing/BriefingService.ts").InboxAlert[]>();
-        const alerts = Stream.fromEffectRepeat(
-          Queue.offer(pulls, undefined).pipe(Effect.andThen(Queue.take(events))),
-        );
-        const { relay, publications, currentShell } = yield* makeTestRelay({ alerts });
         const thread =
           scenario === "subagent"
             ? waitingChild({ pendingRuntimeRequest: null })
             : shell({ status: "idle" });
-        yield* Ref.set(currentShell, thread);
-        yield* relay.start();
-        yield* Queue.take(pulls);
-        const id = "12345678-1234-4567-8901-123456789abc";
-        const row = { id: "ask:" + id, threadId: thread.id, createdAt: "2026-10-01T00:00:00.000Z" };
-        for (const rows of [[row], [row], ...(scenario === "completion" ? [] : [[]])]) {
-          yield* Queue.offer(events, rows);
-          yield* Queue.take(pulls);
-          yield* relay.drain;
-        }
-        if (scenario === "completion") {
-          const finished = DateTime.makeUnsafe("2026-10-01T00:01:00.000Z");
-          yield* Ref.set(
-            currentShell,
-            shell({ status: "completed", updatedAt: finished, latestRunCompletedAt: finished }),
-          );
-          yield* relay.publishThread(THREAD_ID);
-          yield* TestClock.adjust("5 seconds");
-          yield* relay.drain;
-          assert.deepStrictEqual(
-            publications.map((p) => p.state?.phase),
-            ["waiting_for_input", "completed"],
-          );
-          yield* Ref.set(
-            currentShell,
-            shell({
-              status: "completed",
-              settledOverride: "settled",
-              latestRunCompletedAt: finished,
-              updatedAt: finished,
-            }),
-          );
-          yield* relay.publishThread(THREAD_ID);
-          yield* TestClock.adjust("5 seconds");
-          yield* relay.drain;
-          const next = DateTime.makeUnsafe("2026-10-01T00:02:00.000Z");
-          yield* Ref.set(
-            currentShell,
-            shell({ status: "running", latestRunRequestedAt: next, updatedAt: next }),
-          );
-          yield* relay.publishThread(THREAD_ID);
-          yield* relay.drain;
-          assert.deepStrictEqual(
-            publications.map((p) => p.state?.phase),
-            ["waiting_for_input", "completed", undefined, "running"],
-          );
-          yield* Queue.offer(events, [
-            {
-              ...row,
-              id: "ask:22345678-1234-4567-8901-123456789abc",
-              createdAt: "2026-10-01T00:03:00.000Z",
-            },
-          ]);
-          yield* Queue.take(pulls);
-          yield* relay.drain;
-          assert.equal(
-            publications.at(-1)?.state?.deepLink,
-            "/inbox/22345678-1234-4567-8901-123456789abc",
-          );
-          return;
-        }
-        yield* TestClock.adjust("5 seconds");
-        yield* relay.drain;
+        const { updateInbox, updateThread, confirm, publications } = yield* startInboxRelay(thread);
+        yield* updateInbox(firstRequest);
+        yield* updateThread(thread);
+        assert.equal(publications.length, 1);
+        yield* updateInbox(null);
+        yield* confirm;
         assert.deepStrictEqual(
           publications.map((p) => p.state?.deepLink),
-          ["/inbox/" + id, undefined],
+          ["/inbox/12345678-1234-4567-8901-123456789abc", undefined],
         );
       }),
+  );
+
+  it.effect("an unread request does not hide completion or alert again after settlement", () =>
+    Effect.gen(function* () {
+      const { updateThread, confirm, updateInbox, publications } = yield* startInboxRelay(
+        shell({ status: "idle" }),
+      );
+      const finished = DateTime.makeUnsafe("2026-10-01T00:01:00.000Z");
+      const completed = shell({
+        status: "completed",
+        updatedAt: finished,
+        latestRunCompletedAt: finished,
+      });
+      yield* updateThread(completed);
+      yield* confirm;
+      yield* updateThread({ ...completed, settledOverride: "settled" });
+      yield* confirm;
+      const next = DateTime.makeUnsafe("2026-10-01T00:02:00.000Z");
+      yield* updateThread(
+        shell({ status: "running", latestRunRequestedAt: next, updatedAt: next }),
+      );
+      assert.deepStrictEqual(
+        publications.map((p) => p.state?.phase),
+        ["waiting_for_input", "completed", undefined, "running"],
+      );
+      yield* updateInbox(nextRequest);
+      assert.equal(
+        publications.at(-1)?.state?.deepLink,
+        "/inbox/22345678-1234-4567-8901-123456789abc",
+      );
+    }),
+  );
+
+  it.effect("steering or deleting a queued message cannot re-alert an unread request", () =>
+    Effect.gen(function* () {
+      const running = shell({ status: "running", latestRunRequestedAt: DateTime.makeUnsafe(NOW) });
+      const { updateThread, updateInbox, publications } = yield* startInboxRelay(running);
+      const queued = DateTime.makeUnsafe("2026-10-01T00:01:00.000Z");
+      yield* updateThread(
+        shell({
+          status: "queued",
+          activityRunStatus: "running",
+          latestRunRequestedAt: queued,
+          updatedAt: queued,
+        }),
+      );
+      yield* updateInbox({ ...firstRequest });
+      // Cancelling the queued run makes the earlier run the latest again.
+      yield* updateThread({
+        ...running,
+        updatedAt: DateTime.makeUnsafe("2026-10-01T00:02:00.000Z"),
+      });
+      assert.deepStrictEqual(
+        publications.map((p) => p.state?.phase),
+        ["waiting_for_input", "running"],
+      );
+      yield* updateInbox(nextRequest);
+      assert.equal(
+        publications.at(-1)?.state?.deepLink,
+        "/inbox/22345678-1234-4567-8901-123456789abc",
+      );
+    }),
   );
   it.effect.each(["command", "user_input"] as const)(
     "publishes a second top-level %s wait that replaces the first",

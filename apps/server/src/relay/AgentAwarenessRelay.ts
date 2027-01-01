@@ -497,7 +497,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
   projects,
   alerts = Stream.empty,
 }: AgentAwarenessSource) {
-  let inboxByThread = new Map<ThreadId, InboxAlert>();
+  let inboxByThread = new Map<ThreadId, InboxAlert & { announced: boolean }>();
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const random = yield* SecureRandom.SecureRandom;
@@ -514,7 +514,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
   // can move without a new wait, so a rename keeps the published time and Android does not re-alert.
   const publishedWaitByThread = new Map<
     ThreadId,
-    { readonly identity: string; readonly updatedAt: string }
+    { readonly identity: string; readonly updatedAt: string; readonly requestId: string | null }
   >();
   // Android keys alerts by phase and time. Keep each child's first alert time
   // even when a sibling's newer request temporarily takes over the parent row.
@@ -782,8 +782,12 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     const project = Option.isSome(thread)
       ? yield* projects.getById(thread.value.projectId)
       : Option.none<Project>();
+    // Cancelling a queued run can move the latest run time backwards. Keep a
+    // published request visible, but never restore it over a newer relay state.
+    const inbox = inboxByThread.get(threadId);
+    const publishedWait = publishedWaitByThread.get(threadId);
     const snapshot = resolveAgentAwarenessRelayPublishSnapshot({
-      inbox: inboxByThread.get(threadId),
+      inbox: inbox?.announced && publishedWait?.requestId !== inbox.id ? undefined : inbox,
       environmentId,
       thread,
       project,
@@ -920,7 +924,6 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
 
     const childWait = snapshot.subagentWait;
     const childAlert = childWait?.child.alert;
-    const publishedWait = publishedWaitByThread.get(threadId);
     const projectedState =
       snapshot.state !== null &&
       childAlert !== undefined &&
@@ -954,7 +957,9 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       heartbeatDueByWorkingThread.delete(threadId);
     }
     if (state !== null && isWaitingPhase(state.phase)) {
+      if (inbox && snapshot.waitRequestId === inbox.id) inbox.announced = true;
       publishedWaitByThread.set(threadId, {
+        requestId: snapshot.waitRequestId,
         identity: waitIdentity(state, snapshot.waitRequestId),
         updatedAt: state.updatedAt,
       });
@@ -1283,7 +1288,15 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
         alerts.pipe(
           Stream.runForEach((rows) => {
             const previous = inboxByThread;
-            inboxByThread = new Map(rows.map((row) => [row.threadId, row]));
+            inboxByThread = new Map(
+              rows.map((row) => {
+                const current = previous.get(row.threadId);
+                return [
+                  row.threadId,
+                  current?.id === row.id ? current : { ...row, announced: false },
+                ];
+              }),
+            );
             const changed = [...new Set([...previous.keys(), ...inboxByThread.keys()])].filter(
               (id) => previous.get(id)?.id !== inboxByThread.get(id)?.id,
             );
