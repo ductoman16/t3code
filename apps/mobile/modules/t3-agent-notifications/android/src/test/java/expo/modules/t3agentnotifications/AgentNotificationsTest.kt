@@ -179,6 +179,37 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
   }
 
   @Test
+  @Config(sdk = [33])
+  fun clearingAnInboxRequestRetargetsTheSummaryAndRejectsLatePushes() {
+    val first = "2af0acd9-39e6-4ffc-ac81-ae2d127f5dd1"
+    val second = first.dropLast(1) + "2"
+    val edit = first.dropLast(1) + "3"
+    fun clear(id: String) = AgentNotifications.receiveInbox(
+      context, mapOf("cleared" to "true", "notification_id" to id)
+    )
+    AgentNotifications.receiveInbox(context, mapOf("request_id" to first))
+    AgentNotifications.receiveInbox(
+      context, mapOf("request_id" to edit, "notification_id" to second, "revision" to "1")
+    )
+    clear(second)
+    val remaining = manager.activeNotifications
+    assertEquals(2, remaining.size)
+    val summary = remaining.single { it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0 }
+    assertEquals(1, summary.notification.extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)!!.size)
+    for (alert in remaining) {
+      assertEquals("t3code-dev://inbox/$first", shadowOf(alert.notification.contentIntent).savedIntent.dataString)
+    }
+    clear(first)
+    clear(first)
+    clear(edit)
+    AgentNotifications.receiveInbox(context, mapOf("request_id" to edit))
+    AgentNotifications.receiveInbox(
+      context, mapOf("request_id" to edit, "notification_id" to second, "revision" to "2")
+    )
+    assertTrue(manager.activeNotifications.isEmpty())
+  }
+
+  @Test
   fun alertHistoryEvictsOnlyTheOldestEntryAfterCapacity() {
     lifecycle.currentState = Lifecycle.State.RESUMED
     for (id in 0..64) AgentNotifications.receive(context, update("alert-$id", false))

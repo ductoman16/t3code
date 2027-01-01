@@ -1,4 +1,4 @@
-import { inboxArrivals, type InboxItem } from "@t3tools/client-runtime/inbox";
+import { inboxChanges, type InboxItem } from "@t3tools/client-runtime/inbox";
 import { useEffect, useEffectEvent, useContext, useRef } from "react";
 import { useGT } from "gt-react";
 import { getClientSettings } from "../../hooks/useSettings";
@@ -73,11 +73,17 @@ export function useInboxNotifications(onOpen: (item: InboxItem) => void) {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to new requests while the workspace is mounted
   useEffect(() => {
-    const added = inboxArrivals();
+    const diff = inboxChanges();
     return registry.subscribe(
       inboxAtom,
       (snapshot) => {
-        for (const { item, update } of added(snapshot)) notify(item, update);
+        const { arrivals, cleared } = diff(snapshot);
+        for (const key of cleared) {
+          desktop.current.get(key)?.close();
+          desktop.current.delete(key);
+          toastManager.close(`inbox:${key}`);
+        }
+        for (const { item, update } of arrivals) notify(item, update);
       },
       { immediate: true },
     );

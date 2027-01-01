@@ -167,24 +167,46 @@ object AgentNotifications {
     }
   }
 
+  // Older versions stored bare ids. Keep the latest revision alongside each id across restarts.
+  private class InboxHistory(context: Context, private val key: String) {
+    private val prefs = context.getSharedPreferences(INBOX_TAG, Context.MODE_PRIVATE)
+    private val seen = prefs.getString("seenAlertsOrdered", null)?.lines().orEmpty()
+    private val previous = seen.firstOrNull { it.substringBefore('\t') == key }
+    val version = previous?.substringAfter('\t', "0")?.toInt()
+
+    fun remember(version: Int) {
+      val history = seen.filterNot { it == previous }.takeLast(63) + "$key\t$version"
+      prefs.edit().putString("seenAlertsOrdered", history.joinToString("\n")).apply()
+    }
+  }
+
+  @Synchronized
+  private fun clearInbox(context: Context, root: String) {
+    if (!INBOX_PATH.matches("/inbox/$root")) return
+    val key = "inbox:$root"
+    manager(context).cancel(INBOX_TAG, key.hashCode())
+    updateGroupSummary(context, INBOX_TAG, INBOX_TAG, removedId = key.hashCode())
+    // A clear is terminal even if it beats the original push.
+    InboxHistory(context, key).remember(Int.MAX_VALUE)
+  }
+
   @Synchronized
   fun receiveInbox(context: Context, data: Map<String, String>) {
-    val id = data["request_id"] ?: return
-    if (!INBOX_PATH.matches("/inbox/$id")) return
     val notificationId = data["notification_id"]
+    if (data["cleared"] == "true") {
+      if (notificationId != null) clearInbox(context, notificationId)
+      return
+    }
+    val id = data["request_id"] ?: return
     val root = notificationId ?: id
-    if (!INBOX_PATH.matches("/inbox/$root")) return
+    if (!INBOX_PATH.matches("/inbox/$id") || !INBOX_PATH.matches("/inbox/$root")) return
     val version = if (notificationId == null) 0
       else data["revision"]?.toIntOrNull()?.takeIf { it > 0 } ?: return
-    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
     val key = "inbox:$root"
-    // The original app stored bare ids. Keep the latest revision beside each id so a
-    // delayed push cannot roll the title or tap target back, even after a restart.
-    val prefs = context.getSharedPreferences(INBOX_TAG, Context.MODE_PRIVATE)
-    val seen = prefs.getString("seenAlertsOrdered", null)?.lines().orEmpty()
-    val previous = seen.firstOrNull { it.substringBefore('\t') == key }
-    if (previous != null) {
-      if (version <= previous.substringAfter('\t', "0").toInt()) return
+    val history = InboxHistory(context, key)
+    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+    if (history.version != null) {
+      if (version <= history.version) return
       // A dismissed notification stays dismissed.
       if (manager(context).activeNotifications.none { it.tag == INBOX_TAG && it.id == key.hashCode() }) return
     }
@@ -198,8 +220,7 @@ object AgentNotifications {
       ),
       key, INBOX_TAG
     )
-    val history = seen.filterNot { it == previous }.takeLast(63) + "$key\t$version"
-    prefs.edit().putString("seenAlertsOrdered", history.joinToString("\n")).apply()
+    history.remember(version)
   }
 
   @Synchronized
@@ -289,7 +310,7 @@ object AgentNotifications {
       )
       .build()
     manager(context).notify(tag, id, notification)
-    postGroupSummary(context, scheme, group, data, alertTag)
+    updateGroupSummary(context, group, alertTag, notification)
   }
 
   // updated_at is when the relay read the thread's current state, so unlike the turn's own
@@ -312,30 +333,38 @@ object AgentNotifications {
     return !late
   }
 
-  private fun postGroupSummary(
+  private fun updateGroupSummary(
     context: Context,
-    scheme: String,
     group: String,
-    data: Map<String, String>,
-    alertTag: String
+    alertTag: String,
+    posted: Notification? = null,
+    removedId: Int? = null
   ) {
     val active = manager(context).activeNotifications
-    val children = active.filter { it.tag == alertTag && it.notification.group == group }
+    val children = active.filter {
+      it.tag == alertTag && it.notification.group == group && it.id != removedId
+    }
     val summaryTag = "$alertTag-summary:$group"
     if (children.size <= 1 && active.none { it.tag == summaryTag }) return
+    // Cancelling an Android group summary also removes its children. Keep it until the last one.
+    val latest = posted ?: children.maxByOrNull { it.postTime }?.notification
+    if (latest == null) {
+      manager(context).cancel(summaryTag, 0)
+      return
+    }
     val style = NotificationCompat.InboxStyle()
     children.forEach {
       style.addLine(it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT))
     }
     val summary = base(context, ALERT_CHANNEL)
-      .setContentTitle(data["alert_title"].orEmpty().take(120))
-      .setContentText(data["alert_body"].orEmpty().take(608))
+      .setContentTitle(latest.extras.getCharSequence(Notification.EXTRA_TITLE))
+      .setContentText(latest.extras.getCharSequence(Notification.EXTRA_TEXT))
       .setStyle(style)
       .setGroup(group)
       .setGroupSummary(true)
       .setSilent(true)
       .setAutoCancel(true)
-      .setContentIntent(contentIntent(context, scheme, data["alert_path"], 0))
+      .setContentIntent(latest.contentIntent)
       .build()
     manager(context).notify(summaryTag, 0, summary)
   }

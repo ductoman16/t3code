@@ -7,7 +7,7 @@ import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import {
   createInboxAtom,
-  inboxArrivals,
+  inboxChanges,
   inboxView,
   inboxSelection,
   type InboxItem,
@@ -75,26 +75,37 @@ it("keeps Answered on the list after a pending request is answered elsewhere", (
   expect(inboxView([item], null, false, detail).current).toBeUndefined();
 });
 it("alerts once for a new request, never on connection, replay, or read", () => {
-  const diff = inboxArrivals();
+  const diff = inboxChanges();
   const loaded = [item.environmentId];
-  expect(diff({ loaded, items: [item] })).toEqual([]);
+  const none = { arrivals: [], cleared: [] };
+  expect(diff({ loaded, items: [item] })).toEqual(none);
   const both = [...loaded, other.environmentId];
   const fresh = { ...item, id: InboxRequestId.make("new") };
   const items = [item, other, fresh];
-  expect(diff({ loaded: both, items })).toEqual([{ item: fresh, update: false }]);
-  expect(diff({ loaded: both, items })).toEqual([]);
-  expect(diff({ loaded: [], items: [] })).toEqual([]);
-  expect(diff({ loaded: both, items: items.map((i) => ({ ...i, read: true })) })).toEqual([]);
+  expect(diff({ loaded: both, items })).toEqual({
+    arrivals: [{ item: fresh, update: false }],
+    cleared: [],
+  });
+  expect(diff({ loaded: both, items })).toEqual(none);
+  expect(diff({ loaded: [], items: [] })).toEqual(none);
+  expect(diff({ loaded: both, items: items.map((i) => ({ ...i, read: true })) })).toEqual(none);
   const edit = { ...fresh, id: InboxRequestId.make("edit"), notificationId: fresh.id };
   const missed = {
     ...fresh,
     id: InboxRequestId.make("first-seen"),
     notificationId: InboxRequestId.make("missed"),
   };
-  expect(diff({ loaded, items: [edit, missed] })).toEqual([
-    { item: edit, update: true },
-    { item: missed, update: false },
-  ]);
+  expect(diff({ loaded, items: [edit, missed] })).toEqual({
+    arrivals: [
+      { item: edit, update: true },
+      { item: missed, update: false },
+    ],
+    cleared: [item.id],
+  });
   const next = { ...missed, id: InboxRequestId.make("next") };
-  expect(diff({ loaded, items: [edit, next] })).toEqual([{ item: next, update: true }]);
+  expect(diff({ loaded, items: [edit, next] })).toEqual({
+    arrivals: [{ item: next, update: true }],
+    cleared: [],
+  });
+  expect(diff({ loaded, items: [next] })).toEqual({ arrivals: [], cleared: [fresh.id] });
 });
