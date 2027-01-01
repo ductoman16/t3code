@@ -10,7 +10,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { BriefingAskId } from "@t3tools/contracts/briefing";
 import type { InboxItem } from "@t3tools/client-runtime/briefing";
-import { inboxAtom } from "../../state/inbox";
+import { inboxAtom, inboxHistoryAtom } from "../../state/inbox";
 import { environmentSession } from "../../state/session";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { AuthOrchestrationOperateScope, type AuthSessionState } from "@t3tools/contracts/auth";
@@ -64,6 +64,7 @@ it("shows the list alongside the request on desktop and restores it on mobile ba
   });
   using _registry = { [Symbol.dispose]: () => registry.dispose() };
   registry.mount(inboxAtom);
+  registry.mount(inboxHistoryAtom);
   registry.mount(session);
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await using _viewport = {
@@ -80,6 +81,27 @@ it("shows the list alongside the request on desktop and restores it on mobile ba
   await expect.element(page.getByText("build", { exact: true })).toBeVisible();
   await expect.element(page.getByRole("button", { name: /Wait.*Recommended/ })).toBeVisible();
   await expect.element(page.getByRole("button", { name: /Review notes/ })).toBeVisible();
+  const filter = page.getByRole("combobox", { name: "Filter by thread" });
+  await filter.selectOptions("Wren");
+  const pending = registry.get(inboxAtom);
+  const others = pending.items.filter((i) => i.threadId !== item.threadId);
+  registry.ensureNode(inboxAtom).setInitialValue({ ...pending, items: others });
+  await expect.element(page.getByText("You’re caught up")).toBeVisible();
+  await expect.element(filter).toHaveDisplayValue("Wren");
+  await page.getByRole("button", { name: "Answered" }).click();
+  registry.ensureNode(inboxHistoryAtom).setInitialValue({
+    ...pending,
+    items: [
+      ...others,
+      { ...item, status: "answered", answer: "Ship Friday", answeredAt: "2026-11-01T11:00:00Z" },
+    ],
+  });
+  await expect.element(page.getByText("Ship Friday")).toBeVisible();
+  await page.getByRole("button", { name: "Pending" }).click();
+  await filter.selectOptions("All threads");
+  await expect.element(page.getByRole("button", { name: /Review notes/ })).toBeVisible();
+  registry.ensureNode(inboxAtom).setInitialValue(pending);
+  await page.getByRole("button", { name: /Choose a release/ }).click();
   await page.viewport(375, 760);
   await expect.element(page.getByRole("button", { name: "All requests" })).toBeVisible();
   await page.getByRole("button", { name: "All requests" }).click();

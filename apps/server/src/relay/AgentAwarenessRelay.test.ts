@@ -347,6 +347,42 @@ describe("AgentAwarenessRelay", () => {
             publications.map((p) => p.state?.phase),
             ["waiting_for_input", "completed"],
           );
+          yield* Ref.set(
+            currentShell,
+            shell({
+              status: "completed",
+              settledOverride: "settled",
+              latestRunCompletedAt: finished,
+              updatedAt: finished,
+            }),
+          );
+          yield* relay.publishThread(THREAD_ID);
+          yield* TestClock.adjust("5 seconds");
+          yield* relay.drain;
+          const next = DateTime.makeUnsafe("2026-10-01T00:02:00.000Z");
+          yield* Ref.set(
+            currentShell,
+            shell({ status: "running", latestRunRequestedAt: next, updatedAt: next }),
+          );
+          yield* relay.publishThread(THREAD_ID);
+          yield* relay.drain;
+          assert.deepStrictEqual(
+            publications.map((p) => p.state?.phase),
+            ["waiting_for_input", "completed", undefined, "running"],
+          );
+          yield* Queue.offer(events, [
+            {
+              ...row,
+              id: "ask:22345678-1234-4567-8901-123456789abc",
+              createdAt: "2026-10-01T00:03:00.000Z",
+            },
+          ]);
+          yield* Queue.take(pulls);
+          yield* relay.drain;
+          assert.equal(
+            publications.at(-1)?.state?.deepLink,
+            "/inbox/22345678-1234-4567-8901-123456789abc",
+          );
           return;
         }
         yield* TestClock.adjust("5 seconds");

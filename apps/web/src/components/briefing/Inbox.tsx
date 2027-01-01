@@ -130,13 +130,15 @@ export function Inbox({
   const [history, setHistory] = useState(false);
   const data = useAtomValue(open && history ? inboxHistoryAtom : inboxAtom);
   const [selected, select] = useState<string | null>(null);
-  const [scope, setScope] = useState<ScopedThreadRef | null>(null);
+  const [scope, setScope] = useState<InboxItem | null>(null);
   const wide = useMediaQuery("sm");
-  function showList(nextScope: ScopedThreadRef | null, nextHistory: boolean, item?: InboxItem) {
+  function showList(nextScope: InboxItem | null, nextHistory: boolean, item?: InboxItem) {
     setScope(nextScope);
     setHistory(nextHistory);
+    // Answered rows arrive after switching subscriptions. Pick from the visible rows.
     const first =
-      item ?? (wide ? inboxView(data.items, nextScope, nextHistory, null).rows[0] : undefined);
+      item ??
+      (wide && !nextHistory ? inboxView(data.items, nextScope, false, null).rows[0] : undefined);
     select(first ? inboxKey(first) : null);
   }
   function show(item?: InboxItem) {
@@ -144,9 +146,11 @@ export function Inbox({
     setOpen(true);
   }
   useInboxNotifications(show);
-  const { rows, pending, current } = inboxView(data.items, scope, history, selected);
+  const { rows, pending, current: chosen } = inboxView(data.items, scope, history, selected);
+  const current = chosen ?? (wide && history ? rows[0] : undefined);
   const threads = new Map(data.items.map((i) => [scopedThreadKey(i), i]));
   const active = scope ? scopedThreadKey(scope) : "";
+  if (scope && !threads.has(active)) threads.set(active, scope);
   if (!data.connected.length) return null;
   return (
     <>

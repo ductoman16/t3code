@@ -385,15 +385,17 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
     ...awarenessInput,
     pendingSubagentRequest: input.pendingSubagentRequest,
   });
-  // Inbox requests are nonblocking. Only the notification projection shows a wait.
+  // A later run or completion retires the phone alert, even after settlement.
+  // The request stays in the inbox until the user answers it.
+  const thread = input.thread.value;
+  const lastRunEvent = thread.latestRunCompletedAt ?? thread.latestRunRequestedAt;
   if (
     input.inbox &&
-    (state?.phase !== "completed" || input.inbox.createdAt > state.updatedAt) &&
+    (!lastRunEvent || Date.parse(input.inbox.createdAt) > DateTime.toEpochMillis(lastRunEvent)) &&
     state?.phase !== "waiting_for_input" &&
     state?.phase !== "waiting_for_approval" &&
     state?.phase !== "failed"
   ) {
-    const thread = input.thread.value;
     return {
       projectId: thread.projectId,
       state: {
