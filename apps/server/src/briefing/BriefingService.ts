@@ -88,7 +88,7 @@ const decodeRow = Effect.fnUntraced(
   (effect) => effect.pipe(Effect.mapError(storageError("Could not decode an inbox request."))),
 );
 /** The first line of the message that carries answers back; agents are told to expect it. */
-export const ANSWERS_MESSAGE_HEADING = "Inbox answers:";
+const ANSWERS_MESSAGE_HEADING = "Inbox answers:";
 
 /** One queued message per delivery; ids derive from the delivery so a resend replays. */
 function answersMessage(
