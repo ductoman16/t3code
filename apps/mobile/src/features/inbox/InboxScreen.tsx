@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { KeyboardPaddedBody } from "../../components/ui/KeyboardPaddedBody";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
@@ -156,82 +157,86 @@ export function InboxScreen({ route }: StaticScreenProps<InboxSelection | undefi
         title={current ? gt`Request` : gt`Inbox (${{ pending }})`}
         onBack={current ? backToList : () => navigation.goBack()}
       />
-      <ScreenScrollView
-        key={current ? inboxKey(current) : "list"}
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-        className="flex-1"
-        contentContainerClassName="gap-3 px-4 pt-3"
-        contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
-      >
-        {data.failed.length > 0 ? (
-          <Text className="text-foreground">{gt`Some inboxes couldn’t be loaded.`}</Text>
-        ) : null}
-        {current ? (
-          <Request item={current} onAnswered={backToList} />
-        ) : (
-          <>
-            <View className="flex-row items-center justify-between gap-2">
-              <Pressable
-                accessibilityRole="button"
-                className="flex-1 py-3"
-                onPress={() => setFilters(!filters)}
-              >
-                <Text className="font-t3-medium text-foreground" numberOfLines={1}>
-                  {scope?.threadTitle ?? gt`All threads`} ⌄
-                </Text>
-              </Pressable>
-              <Button
-                tone="secondary"
-                label={history ? gt`Pending` : gt`Answered`}
-                onPress={() => setHistory(!history)}
-              />
-            </View>
-            {filters ? (
-              <View className="gap-2">
-                <Button label={gt`All threads`} onPress={() => pick(null)} />
-                {[...threads].map(([key, i]) => (
-                  <Button
-                    key={key}
-                    tone="secondary"
-                    label={i.threadTitle}
-                    onPress={() => pick(i)}
-                  />
-                ))}
-              </View>
-            ) : (
-              rows.map((i) => (
+      <KeyboardPaddedBody>
+        <ScreenScrollView
+          key={current ? inboxKey(current) : "list"}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          className="flex-1"
+          contentContainerClassName="gap-3 px-4 pt-3"
+          contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
+        >
+          {data.failed.length > 0 ? (
+            <Text className="text-foreground">{gt`Some inboxes couldn’t be loaded.`}</Text>
+          ) : null}
+          {current ? (
+            <Request item={current} onAnswered={backToList} />
+          ) : (
+            <>
+              <View className="flex-row items-center justify-between gap-2">
                 <Pressable
                   accessibilityRole="button"
-                  key={inboxKey(i)}
-                  onPress={() => navigation.dispatch(StackActions.push("Inbox", inboxSelection(i)))}
-                  className="gap-2 rounded-xl border border-border bg-card p-4"
+                  className="flex-1 py-3"
+                  onPress={() => setFilters(!filters)}
                 >
-                  <View className="flex-row items-center gap-2">
-                    {!i.read ? <View className="size-2 rounded-full bg-primary" /> : null}
-                    <Text className="flex-1 text-foreground-muted text-xs" numberOfLines={1}>
-                      {i.threadTitle}
-                    </Text>
-                    <Text className="text-foreground-muted text-xs">
-                      {new Date(i.createdAt).toLocaleString()}
-                    </Text>
-                  </View>
-                  <Text className="font-t3-medium text-base text-foreground">{i.title}</Text>
+                  <Text className="font-t3-medium text-foreground" numberOfLines={1}>
+                    {scope?.threadTitle ?? gt`All threads`} ⌄
+                  </Text>
                 </Pressable>
-              ))
-            )}
-            {!rows.length && !filters ? (
-              <Text className="text-foreground-muted">
-                {!data.loaded.length
-                  ? gt`Loading inbox…`
-                  : history
-                    ? gt`No answers yet`
-                    : gt`You’re caught up`}
-              </Text>
-            ) : null}
-          </>
-        )}
-      </ScreenScrollView>
+                <Button
+                  tone="secondary"
+                  label={history ? gt`Pending` : gt`Answered`}
+                  onPress={() => setHistory(!history)}
+                />
+              </View>
+              {filters ? (
+                <View className="gap-2">
+                  <Button label={gt`All threads`} onPress={() => pick(null)} />
+                  {[...threads].map(([key, i]) => (
+                    <Button
+                      key={key}
+                      tone="secondary"
+                      label={i.threadTitle}
+                      onPress={() => pick(i)}
+                    />
+                  ))}
+                </View>
+              ) : (
+                rows.map((i) => (
+                  <Pressable
+                    accessibilityRole="button"
+                    key={inboxKey(i)}
+                    onPress={() =>
+                      navigation.dispatch(StackActions.push("Inbox", inboxSelection(i)))
+                    }
+                    className="gap-2 rounded-xl border border-border bg-card p-4"
+                  >
+                    <View className="flex-row items-center gap-2">
+                      {!i.read ? <View className="size-2 rounded-full bg-primary" /> : null}
+                      <Text className="flex-1 text-foreground-muted text-xs" numberOfLines={1}>
+                        {i.threadTitle}
+                      </Text>
+                      <Text className="text-foreground-muted text-xs">
+                        {new Date(i.createdAt).toLocaleString()}
+                      </Text>
+                    </View>
+                    <Text className="font-t3-medium text-base text-foreground">{i.title}</Text>
+                  </Pressable>
+                ))
+              )}
+              {!rows.length && !filters ? (
+                <Text className="text-foreground-muted">
+                  {!data.loaded.length
+                    ? gt`Loading inbox…`
+                    : history
+                      ? gt`No answers yet`
+                      : gt`You’re caught up`}
+                </Text>
+              ) : null}
+            </>
+          )}
+        </ScreenScrollView>
+      </KeyboardPaddedBody>
     </View>
   );
 }
