@@ -263,6 +263,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Server reads text aloud with Kokoro on the environment machine. */
   voiceSynthesis: Schema.optionalKey(Schema.Boolean),
   inbox: Schema.optionalKey(Schema.Boolean),
+  inboxPush: Schema.optionalKey(Schema.Boolean),
   /**
    * The server config's flags of the same names. A server that names them here lets a client
    * load the shell snapshot before the socket opens, and answers its `resumeFrom`.

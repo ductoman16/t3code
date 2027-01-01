@@ -1,7 +1,13 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Option from "effect/Option";
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import { InboxError } from "@t3tools/contracts/inbox";
-import { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -17,6 +23,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as McpToolAccessTestkit from "../mcp/McpToolAccess.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as InboxPush from "./InboxPush.ts";
 import * as InboxService from "./InboxService.ts";
 import type { InboxPostRequestInput } from "./InboxService.ts";
 
@@ -156,6 +163,7 @@ it.effect("keeps its migrations in its own ledger", () =>
     assert.deepEqual(yield* ledger, before);
     assert.deepEqual(yield* sql`SELECT migration_id, name FROM inbox_migrations`, [
       { migration_id: 1, name: "InboxRequests" },
+      { migration_id: 2, name: "InboxPush" },
     ]);
   }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
@@ -253,4 +261,76 @@ it.effect("keeps listening for inbox alerts after a failed read", () =>
     yield* service.markRead(posted.id);
     assert.deepEqual(yield* Queue.take(snapshots), []);
   }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect(
+  "only pushes fresh unread requests and retries a failed send without exposing the question",
+  () =>
+    Effect.gen(function* () {
+      const { service } = yield* harness;
+      yield* service.postRequest(makeRequest({ content: "stale" }));
+      yield* TestClock.adjust("6 minutes");
+      const read = yield* service.postRequest(makeRequest({ content: "read" }));
+      yield* service.markRead(read.id);
+      const withdrawn = yield* service.postRequest(makeRequest({ content: "withdrawn" }));
+      yield* service.withdrawRequest({ id: withdrawn.id, threadId });
+      const request = yield* service.postRequest(makeRequest());
+      const sends: string[] = [];
+      const tick = InboxPush.deliver((id) =>
+        Effect.gen(function* () {
+          sends.push(id);
+          if (sends.length === 1) return yield* Effect.fail(503);
+        }),
+      );
+      yield* tick;
+      yield* tick;
+      assert.deepEqual(sends, [request.id]);
+      yield* TestClock.adjust("1 minute");
+      yield* tick;
+      yield* service.postRequest(makeRequest());
+      yield* TestClock.adjust("1 minute");
+      yield* tick;
+      assert.deepEqual(sends, [request.id, request.id]);
+      assert.deepEqual(InboxPush.message("phone", request.id), {
+        token: "phone",
+        data: { t3_kind: "inbox", request_id: request.id },
+        android: {
+          priority: "HIGH",
+          ttl: "300s",
+          restricted_package_name: "com.t3tools.t3code.dev",
+        },
+      });
+    }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("only sends to the latest paired phone while its session is active", () =>
+  Effect.gen(function* () {
+    const sessions = yield* SessionStore.SessionStore;
+    const phone = yield* sessions.issue({ subject: "android" });
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    const register = yield* InboxPush.makeRegistration;
+    yield* expectRefusal(register(phone.sessionId, "unconfigured"));
+    yield* secrets.set("inbox-fcm-account", new TextEncoder().encode("{}"));
+    assert.isTrue(Option.isNone(yield* InboxPush.activeDeviceToken));
+    yield* register(phone.sessionId, "first");
+    yield* register(phone.sessionId, "rotated");
+    assert.deepEqual(yield* InboxPush.activeDeviceToken, Option.some("rotated"));
+    yield* sessions.revoke(phone.sessionId);
+    assert.isTrue(Option.isNone(yield* InboxPush.activeDeviceToken));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      SessionStore.layer.pipe(
+        Layer.provide(SqlitePersistence.layerMemory),
+        Layer.provideMerge(ServerSecretStore.layer),
+        Layer.provide(
+          Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+            getEnvironmentId: Effect.succeed(EnvironmentId.make("paired-server")),
+          }),
+        ),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-inbox-push-test-" })),
+        Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
 );

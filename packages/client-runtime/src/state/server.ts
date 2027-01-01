@@ -2216,6 +2216,10 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId, input }) => JSON.stringify([environmentId, input.id]),
       },
     }),
+    inboxRegisterDevice: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:inbox:RegisterDevice",
+      tag: WS_METHODS.inboxRegisterDevice,
+    }),
     inboxRead: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:inbox:Read",
       tag: WS_METHODS.inboxRead,

@@ -21,7 +21,11 @@ import java.security.MessageDigest
 
 class AgentMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
-    if (remoteMessage.data["t3_kind"] == "agent_activity") {
+    if (remoteMessage.data["t3_kind"] == "inbox") {
+      if (packageName == "com.t3tools.t3code.dev") {
+        AgentNotifications.receiveInbox(this, remoteMessage.data["request_id"])
+      }
+    } else if (remoteMessage.data["t3_kind"] == "agent_activity") {
       AgentNotifications.receive(this, remoteMessage.data)
     } else {
       super.onMessageReceived(remoteMessage)
@@ -117,6 +121,25 @@ object AgentNotifications {
     ).getLong("expiresAt", 0)
     // An already-dispatched alarm must not remove a newer run's card.
     if (expiresAt > 0 && expiresAt <= now) cancelActivity(context)
+  }
+
+  private val INBOX_PATH = Regex("/inbox/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", RegexOption.IGNORE_CASE)
+
+  @Synchronized
+  fun receiveInbox(context: Context, id: String?) {
+    val path = "/inbox/$id"
+    if (!INBOX_PATH.matches(path)) return
+    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+    channels(context)
+    showAlert(
+      context, context.getSharedPreferences(STORE, Context.MODE_PRIVATE), "t3code-dev",
+      mapOf(
+        "alert_id" to "inbox:$id",
+        "alert_path" to path,
+        "alert_title" to "New inbox request",
+        "alert_body" to "Tap to review in T3 Code."
+      )
+    )
   }
 
   @Synchronized
@@ -426,7 +449,7 @@ object AgentNotifications {
     path: String?,
     id: Int
   ): PendingIntent? {
-    val threadPath = path?.takeIf { it.startsWith("/threads/") || it.matches(Regex("/inbox/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", RegexOption.IGNORE_CASE)) }
+    val threadPath = path?.takeIf { it.startsWith("/threads/") || it.matches(INBOX_PATH) }
     val route = threadPath?.takeUnless { it.contains('?') || it.contains('#') } ?: "/"
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
       ?: return null

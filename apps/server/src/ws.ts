@@ -1,3 +1,4 @@
+import * as InboxPush from "./inbox/InboxPush.ts";
 import * as Inbox from "./inbox/InboxService.ts";
 import {
   AcpRegistryOperationError,
@@ -3458,6 +3459,7 @@ const layerWsRpc = (
         const threadViewers = yield* ThreadViewers.ThreadViewers;
         const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const inbox = yield* Inbox.InboxService;
+        const registerInboxDevice = yield* InboxPush.makeRegistration;
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
         const workflows = yield* Workflows.Workflows;
@@ -4049,6 +4051,8 @@ const layerWsRpc = (
           [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
           [WS_METHODS.inboxSubscribe]: (input) => inbox.subscribe(input.includeAnswered),
           [WS_METHODS.inboxAnswer]: (input) => inbox.answerRequest(input),
+          [WS_METHODS.inboxRegisterDevice]: ({ token }) =>
+            registerInboxDevice(currentSessionId, token),
           [WS_METHODS.inboxRead]: (input) => inbox.markRead(input.id),
           [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
             scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),

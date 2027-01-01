@@ -478,6 +478,6 @@ export const layerProduction = Layer.mergeAll(
   ),
   Layer.provideMerge(layerLeaves),
   Layer.provideMerge(layerProjectService),
-  Layer.provide(Scheduler.layer),
+  Layer.provideMerge(Scheduler.layer),
   Layer.provideMerge(layerEventInfrastructure),
 );

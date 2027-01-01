@@ -134,6 +134,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.workflowsDeleteDefinition]: "workflows",
   [WS_METHODS.inboxSubscribe]: "inbox",
   [WS_METHODS.inboxAnswer]: "inbox",
+  [WS_METHODS.inboxRegisterDevice]: "inbox",
   [WS_METHODS.inboxRead]: "inbox",
   [WS_METHODS.scheduledTasksSubscribe]: "scheduledTasks",
   [WS_METHODS.homeWidgetsSubscribe]: "homeWidgets",

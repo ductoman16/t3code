@@ -2,6 +2,7 @@ import {
   InboxSnapshot,
   InboxAnswerInput,
   InboxReadInput,
+  InboxRegisterDeviceInput,
   InboxRequest,
   InboxError,
 } from "./inbox.ts";
@@ -732,6 +733,7 @@ export const WS_METHODS = {
   inboxSubscribe: "inbox.subscribe",
   inboxAnswer: "inbox.answer",
   inboxRead: "inbox.read",
+  inboxRegisterDevice: "inbox.registerDevice",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
@@ -2706,6 +2708,11 @@ const WsInboxAnswerRpc = Rpc.make(WS_METHODS.inboxAnswer, {
   success: InboxRequest,
   error: Schema.Union([InboxError, EnvironmentAuthorizationError]),
 });
+const WsInboxRegisterDeviceRpc = Rpc.make(WS_METHODS.inboxRegisterDevice, {
+  payload: InboxRegisterDeviceInput,
+  success: Schema.Void,
+  error: Schema.Union([InboxError, EnvironmentAuthorizationError]),
+});
 const WsInboxReadRpc = Rpc.make(WS_METHODS.inboxRead, {
   payload: InboxReadInput,
   success: Schema.Void,
@@ -2942,6 +2949,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsInboxSubscribeRpc,
   WsInboxAnswerRpc,
   WsInboxReadRpc,
+  WsInboxRegisterDeviceRpc,
   WsScheduledTasksRunNowRpc,
   WsScheduledTasksRotateWebhookTokenRpc,
   WsSecretsAnswerRequestRpc,

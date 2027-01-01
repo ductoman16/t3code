@@ -315,6 +315,7 @@ export const make = Effect.gen(function* () {
       // Kokoro's ONNX runtime ships binaries for the same hosts as transcription.
       voiceSynthesis: isSpeechPlatformSupported(hostPlatform, hostArchitecture, hostLibc),
       inbox: true,
+      inboxPush: Option.isSome(yield* secrets.get("inbox-fcm-account")),
       ...(serverSelfUpdate === null ? {} : { serverSelfUpdate }),
       ...(serverInstallation === null ? {} : { serverInstallation }),
       ...(serverSelfUpdate === "boot-service" || desktopAppUpdate

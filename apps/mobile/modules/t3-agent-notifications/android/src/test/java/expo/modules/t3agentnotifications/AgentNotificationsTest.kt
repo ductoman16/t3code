@@ -71,6 +71,23 @@ abstract class AgentNotificationsFixture {
 @Config(sdk = [24, 26, 33, 36], manifest = Config.NONE)
 class AgentNotificationsTest : AgentNotificationsFixture() {
   @Test
+  @Config(sdk = [33])
+  fun privateInboxAlertsOnceWithoutRelayOrOngoingActivity() {
+    AgentNotifications.clear(context)
+    val id = "3af0acd9-39e6-4ffc-ac81-ae2d127f5dd6"
+    AgentNotifications.receiveInbox(context, "$id?redirect=elsewhere")
+    assertTrue(manager.activeNotifications.isEmpty())
+    AgentNotifications.receiveInbox(context, id)
+    val alert = manager.activeNotifications.single().notification
+    assertEquals("New inbox request", alert.extras.getString(Notification.EXTRA_TITLE))
+    assertEquals("t3code-dev://inbox/$id", shadowOf(alert.contentIntent).savedIntent.dataString)
+    assertEquals(0, alert.flags and Notification.FLAG_ONGOING_EVENT)
+    manager.cancelAll()
+    AgentNotifications.receiveInbox(context, id)
+    assertTrue(manager.activeNotifications.isEmpty())
+  }
+
+  @Test
   fun alertHistoryEvictsOnlyTheOldestEntryAfterCapacity() {
     lifecycle.currentState = Lifecycle.State.RESUMED
     for (id in 0..64) AgentNotifications.receive(context, update("alert-$id", false))

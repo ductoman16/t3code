@@ -42,6 +42,13 @@ export const InboxAnswerInput = Schema.Struct({
   answer: TrimmedNonEmptyString,
 });
 export type InboxAnswerInput = typeof InboxAnswerInput.Type;
+export const InboxRegisterDeviceInput = Schema.Struct({
+  token: Schema.String.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(4096),
+    Schema.isPattern(/^[a-zA-Z0-9_:-]+$/),
+  ),
+});
 export const InboxReadInput = Schema.Struct({ id: InboxRequestId });
 export class InboxError extends Schema.TaggedError<InboxError>()("InboxError", {
   reason: Schema.Literals(["refused", "storage"]),
