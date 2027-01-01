@@ -15,24 +15,24 @@ export function useInboxNotifications(onOpen: (item: InboxItem) => void) {
   const registry = useContext(RegistryContext);
   const gt = useGT();
   const desktop = useRef(new Map<string, Notification>());
-  const notify = useEffectEvent((item: InboxItem) => {
+  const notify = useEffectEvent((item: InboxItem, update: boolean) => {
     const settings = getClientSettings();
-    const key = JSON.stringify([item.environmentId, item.notificationId ?? item.id]);
+    const key = item.notificationId ?? item.id;
     const previous = desktop.current.get(key);
-    if (!item.notificationId && hasNotificationSound(settings.notificationMode)) {
+    if (!update && hasNotificationSound(settings.notificationMode)) {
       void playNotificationSound("input", () =>
         hasNotificationSound(getClientSettings().notificationMode),
       );
     }
     if (
-      (item.notificationId ? previous : !document.hasFocus()) &&
+      (update ? previous : !document.hasFocus()) &&
       hasDesktopNotifications(settings.notificationMode) &&
       typeof Notification !== "undefined" &&
       Notification.permission === "granted"
     ) {
       try {
         // Desktop hosts may ignore the browser's replacement tag.
-        previous?.close();
+        if (window.desktopBridge) previous?.close();
         const notification = new Notification(item.title, {
           body: item.threadTitle,
           tag: key,
@@ -67,7 +67,7 @@ export function useInboxNotifications(onOpen: (item: InboxItem) => void) {
         },
       };
       // Updating a missing toast is a no-op, so edits never revive dismissed requests.
-      if (item.notificationId) toastManager.update(id, toast);
+      if (update) toastManager.update(id, toast);
       else toastManager.add({ id, ...toast });
     }
   });
@@ -77,7 +77,7 @@ export function useInboxNotifications(onOpen: (item: InboxItem) => void) {
     return registry.subscribe(
       inboxAtom,
       (snapshot) => {
-        for (const item of added(snapshot)) notify(item);
+        for (const { item, update } of added(snapshot)) notify(item, update);
       },
       { immediate: true },
     );
