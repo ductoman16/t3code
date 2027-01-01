@@ -25,9 +25,18 @@ const migration0002 = Effect.gen(function* () {
   yield* sql`ALTER TABLE inbox_requests ADD COLUMN push_after TEXT`;
   yield* sql`CREATE INDEX inbox_push ON inbox_requests(push_after) WHERE status='open' AND read=0 AND push_after IS NOT NULL`;
 });
+const migration0003 = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`ALTER TABLE inbox_requests ADD COLUMN notification_id TEXT`;
+  yield* sql`ALTER TABLE inbox_requests ADD COLUMN revision INTEGER NOT NULL DEFAULT 0`;
+});
 const run = Migrator.make({});
 
 export const runInboxMigrations = run({
-  loader: Migrator.fromRecord({ "1_InboxRequests": migration0001, "2_InboxPush": migration0002 }),
+  loader: Migrator.fromRecord({
+    "1_InboxRequests": migration0001,
+    "2_InboxPush": migration0002,
+    "3_InboxRevisions": migration0003,
+  }),
   table: INBOX_MIGRATIONS_TABLE,
 });

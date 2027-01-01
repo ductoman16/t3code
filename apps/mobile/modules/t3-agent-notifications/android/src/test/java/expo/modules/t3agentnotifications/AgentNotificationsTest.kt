@@ -111,6 +111,45 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
   }
 
   @Test
+  @Config(sdk = [33])
+  fun inboxEditsReplaceOnlyTheOriginalAlertAndKeepTheNewestTapTarget() {
+    val original = "3af0acd9-39e6-4ffc-ac81-ae2d127f5dd1"
+    val other = original.dropLast(1) + "2"
+    val latest = original.dropLast(1) + "6"
+    java.io.File(context.noBackupFilesDir, "inbox-title-key").writeBytes(ByteArray(32) { 7 })
+    val sealed = "LgSHGWdDFMN1shKkVCPcaLlOZA5jlpD6UwSPVe9Yr/k4UImHc61Mf1Fh4RvX2WrcJ6xh7gmYRzpQ"
+    AgentNotifications.receiveInbox(context, original, null)
+    val first = manager.activeNotifications.single()
+    AgentNotifications.receiveInbox(context, other, null)
+    AgentNotifications.receiveInbox(context, latest, sealed, original, "2")
+    AgentNotifications.receiveInbox(context, original.dropLast(1) + "3", null, original, "1")
+    AgentNotifications.receiveInbox(context, original, null)
+    val active = manager.activeNotifications
+    assertEquals(3, active.size) // two requests and their summary
+    val updated = active.single { it.tag == first.tag && it.id == first.id }.notification
+    assertTrue(updated.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+    assertEquals("Approve the Wren update? 🐦", updated.extras.getString(Notification.EXTRA_TEXT))
+    assertEquals("t3code-dev://inbox/$latest", shadowOf(updated.contentIntent).savedIntent.dataString)
+    val summary = active.single { it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0 }
+    assertTrue(summary.notification.extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)!!
+      .contains("Approve the Wren update? 🐦"))
+    manager.cancel(first.tag, first.id)
+    AgentNotifications.receiveInbox(context, original.dropLast(1) + "4", null, original, "3")
+    assertFalse(manager.activeNotifications.any { it.tag == first.tag && it.id == first.id })
+  }
+
+  @Test
+  @Config(sdk = [33])
+  fun anEditDeliveredBeforeTheOriginalAlertsOnce() {
+    val original = "2af0acd9-39e6-4ffc-ac81-ae2d127f5dd1"
+    val edited = original.dropLast(1) + "2"
+    AgentNotifications.receiveInbox(context, edited, null, original, "1")
+    AgentNotifications.receiveInbox(context, original, null)
+    val alert = manager.activeNotifications.single().notification
+    assertEquals("t3code-dev://inbox/$edited", shadowOf(alert.contentIntent).savedIntent.dataString)
+  }
+
+  @Test
   fun alertHistoryEvictsOnlyTheOldestEntryAfterCapacity() {
     lifecycle.currentState = Lifecycle.State.RESUMED
     for (id in 0..64) AgentNotifications.receive(context, update("alert-$id", false))

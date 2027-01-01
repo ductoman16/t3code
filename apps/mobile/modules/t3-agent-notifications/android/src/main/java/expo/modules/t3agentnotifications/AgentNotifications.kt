@@ -31,7 +31,10 @@ class AgentMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
     if (remoteMessage.data["t3_kind"] == "inbox") {
       if (packageName == "com.t3tools.t3code.dev") {
-        AgentNotifications.receiveInbox(this, remoteMessage.data["request_id"], remoteMessage.data["sealed_title"])
+        val data = remoteMessage.data
+        AgentNotifications.receiveInbox(
+          this, data["request_id"], data["sealed_title"], data["notification_id"], data["revision"]
+        )
       }
     } else if (remoteMessage.data["t3_kind"] == "agent_activity") {
       AgentNotifications.receive(this, remoteMessage.data)
@@ -168,22 +171,41 @@ object AgentNotifications {
   }
 
   @Synchronized
-  fun receiveInbox(context: Context, id: String?, sealedTitle: String?) {
-    if (id == null) return
-    val path = "/inbox/$id"
-    if (!INBOX_PATH.matches(path)) return
+  fun receiveInbox(
+    context: Context,
+    id: String?,
+    sealedTitle: String?,
+    notificationId: String? = null,
+    revision: String? = null
+  ) {
+    if (id == null || !INBOX_PATH.matches("/inbox/$id")) return
+    val root = notificationId ?: id
+    if (!INBOX_PATH.matches("/inbox/$root")) return
+    val version = if (notificationId == null) 0 else revision?.toIntOrNull()?.takeIf { it > 0 } ?: return
     if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+    val key = "inbox:$root"
+    // The original app stored bare ids. Keep the latest revision beside each id so a
+    // delayed push cannot roll the title or tap target back, even after a restart.
+    val prefs = context.getSharedPreferences(INBOX_TAG, Context.MODE_PRIVATE)
+    val seen = prefs.getString("seenAlertsOrdered", null)?.lines().orEmpty()
+    val previous = seen.firstOrNull { it.substringBefore('\t') == key }
+    if (previous != null) {
+      if (version <= previous.substringAfter('\t', "0").toInt()) return
+      // A dismissed notification stays dismissed.
+      if (manager(context).activeNotifications.none { it.tag == INBOX_TAG && it.id == key.hashCode() }) return
+    }
     channels(context)
-    showAlert(
-      context, context.getSharedPreferences(INBOX_TAG, Context.MODE_PRIVATE), "t3code-dev",
+    postAlert(
+      context, "t3code-dev",
       mapOf(
-        "alert_id" to "inbox:$id",
-        "alert_path" to path,
+        "alert_path" to "/inbox/$id",
         "alert_title" to "Inbox",
         "alert_body" to openTitle(context, id, sealedTitle)
       ),
-      alertTag = INBOX_TAG
+      key, INBOX_TAG
     )
+    val history = seen.filterNot { it == previous }.takeLast(63) + "$key\t$version"
+    prefs.edit().putString("seenAlertsOrdered", history.joinToString("\n")).apply()
   }
 
   @Synchronized
@@ -214,8 +236,7 @@ object AgentNotifications {
     context: Context,
     prefs: SharedPreferences,
     scheme: String,
-    data: Map<String, String>,
-    alertTag: String = ALERT_TAG
+    data: Map<String, String>
   ): Boolean {
     // Queue retries carry the same alert id. Keep a bounded history even when
     // notification A is retried after notification B has already arrived.
@@ -231,7 +252,7 @@ object AgentNotifications {
       val onScreen = resumed && visibleThread != null && data["alert_path"] == visibleThread
       val current = advanceThreadAlert(prefs, data)
       if (!onScreen && current) {
-        postAlert(context, scheme, data, alertId, alertTag)
+        postAlert(context, scheme, data, alertId)
       }
       prefs.edit().remove("seenAlerts").putString(
         "seenAlertsOrdered",
@@ -264,6 +285,7 @@ object AgentNotifications {
     val id = if (threadGroup != null) 0 else alertId.hashCode()
     val group = threadGroup ?: alertTag
     val notification = base(context, ALERT_CHANNEL)
+      .setOnlyAlertOnce(alertTag == INBOX_TAG)
       .setContentTitle(title).setContentText(body)
       .setStyle(NotificationCompat.BigTextStyle().bigText(body))
       .setAutoCancel(true)
@@ -303,10 +325,10 @@ object AgentNotifications {
     data: Map<String, String>,
     alertTag: String
   ) {
-    val children = manager(context).activeNotifications.filter {
-      it.tag == alertTag && it.notification.group == group
-    }
-    if (children.size <= 1) return
+    val active = manager(context).activeNotifications
+    val children = active.filter { it.tag == alertTag && it.notification.group == group }
+    val summaryTag = "$alertTag-summary:$group"
+    if (children.size <= 1 && active.none { it.tag == summaryTag }) return
     val style = NotificationCompat.InboxStyle()
     children.forEach {
       style.addLine(it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT))
@@ -321,7 +343,7 @@ object AgentNotifications {
       .setAutoCancel(true)
       .setContentIntent(contentIntent(context, scheme, data["alert_path"], 0))
       .build()
-    manager(context).notify("$alertTag-summary:$group", 0, summary)
+    manager(context).notify(summaryTag, 0, summary)
   }
 
   /**

@@ -32,6 +32,8 @@ export const InboxRequest = Schema.Struct({
 export type InboxRequest = typeof InboxRequest.Type;
 export const InboxSnapshotRequest = Schema.Struct({
   ...InboxRequest.fields,
+  /** On edits, the original request whose notification should be updated. */
+  notificationId: Schema.optionalKey(InboxRequestId),
   threadTitle: Schema.String,
 });
 export type InboxSnapshotRequest = typeof InboxSnapshotRequest.Type;

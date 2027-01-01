@@ -56,6 +56,7 @@ export class InboxService extends Context.Service<
 
 interface RequestRow {
   request_id: string;
+  notification_id: string | null;
   thread_id: string;
   content_json: string;
   status: string;
@@ -136,19 +137,24 @@ const make = Effect.gen(function* () {
       yield* random.uuidV4().pipe(Effect.mapError(storageError("Could not generate an id."))),
     );
     const created = yield* nowIso;
-    // Replacing a request changes its id so a stale view cannot approve revised content.
     const row = yield* sql
       .withTransaction(
         Effect.gen(function* () {
+          // All edits share the first notification, but each approval targets one immutable request.
+          let notificationId: string | null = null;
+          let revision = 0;
           if (replaces) {
-            const removed =
-              yield* sql`UPDATE inbox_requests SET status='withdrawn' WHERE request_id=${replaces} AND thread_id=${threadId} AND status='open' RETURNING request_id`;
-            if (!removed.length)
-              return yield* refuse("Only your own open request can be replaced.");
+            const [previous] = yield* sql<{ notification_id: string | null; revision: number }>`
+              UPDATE inbox_requests SET status='withdrawn'
+              WHERE request_id=${replaces} AND thread_id=${threadId} AND status='open'
+              RETURNING notification_id, revision`;
+            if (!previous) return yield* refuse("Only your own open request can be replaced.");
+            notificationId = previous.notification_id ?? replaces;
+            revision = previous.revision + 1;
           }
           const [inserted] =
-            yield* sql<RequestRow>`INSERT INTO inbox_requests (request_id,thread_id,status,created_at,content_json,push_after)
-       VALUES(${id},${threadId},'open',${created},${data},${created}) ON CONFLICT DO NOTHING RETURNING *`;
+            yield* sql<RequestRow>`INSERT INTO inbox_requests (request_id,thread_id,status,created_at,content_json,push_after,notification_id,revision)
+       VALUES(${id},${threadId},'open',${created},${data},${created},${notificationId},${revision}) ON CONFLICT DO NOTHING RETURNING *`;
           if (inserted) return inserted;
           const [existing] =
             yield* sql<RequestRow>`SELECT * FROM inbox_requests WHERE thread_id=${threadId} AND content_json=${data} AND status='open'`;
@@ -205,14 +211,23 @@ const make = Effect.gen(function* () {
         NodeSqliteClient.readOnly,
         Effect.mapError(storageError("Could not list requests.")),
       );
-    const requests = yield* Effect.forEach(rows, decodeRow);
+    const requests = yield* Effect.forEach(rows, (row) =>
+      decodeRow(row).pipe(
+        Effect.map((request) => ({
+          ...request,
+          ...(row.notification_id
+            ? { notificationId: InboxRequestId.make(row.notification_id) }
+            : {}),
+        })),
+      ),
+    );
     const titles = yield* threadManagement
       .getThreadTitles([...new Set(requests.map((a) => a.threadId))])
       .pipe(Effect.mapError(storageError("Could not read thread titles.")));
     return {
-      requests: requests.flatMap((a) => {
-        const threadTitle = titles[a.threadId];
-        return threadTitle === undefined ? [] : [{ ...a, threadTitle }];
+      requests: requests.flatMap((request) => {
+        const threadTitle = titles[request.threadId];
+        return threadTitle === undefined ? [] : [{ ...request, threadTitle }];
       }),
     };
   });
