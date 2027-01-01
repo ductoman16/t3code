@@ -2,7 +2,7 @@ import { type AppLink, parseAppLink } from "./appLinks.ts";
 
 /**
  * The thread a tapped notification opens, from the relay's `{ environmentId, threadId, deepLink }`
- * body (apps/mobile's extractAgentNotificationDeepLink). Only thread links are followed.
+ * body (apps/mobile's extractAgentNotificationDeepLink). Only thread and inbox links are followed.
  */
 export function notificationLinkFromBody(body: string): AppLink | null {
   let data: unknown;
@@ -15,7 +15,7 @@ export function notificationLinkFromBody(body: string): AppLink | null {
   const { deepLink, environmentId, threadId } = data as Readonly<Record<string, unknown>>;
   if (typeof deepLink === "string" && !/[?#]/.test(deepLink)) {
     const link = parseAppLink(deepLink);
-    if (link?.kind === "thread") return link;
+    if (link?.kind === "thread" || link?.kind === "inbox") return link;
   }
   if (
     typeof environmentId === "string" &&

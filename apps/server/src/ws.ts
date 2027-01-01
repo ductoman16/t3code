@@ -1,3 +1,4 @@
+import * as Inbox from "./inbox/InboxService.ts";
 import {
   AcpRegistryOperationError,
   type AcpRegistryDisableProviderInput,
@@ -3456,6 +3457,7 @@ const layerWsRpc = (
         const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
         const threadViewers = yield* ThreadViewers.ThreadViewers;
         const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const inbox = yield* Inbox.InboxService;
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
         const workflows = yield* Workflows.Workflows;
@@ -4045,6 +4047,9 @@ const layerWsRpc = (
           [WS_METHODS.workflowsSaveDefinition]: (input) =>
             workflowDefinitions.save(input.name, input.source),
           [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
+          [WS_METHODS.inboxSubscribe]: (input) => inbox.subscribe(input.includeAnswered),
+          [WS_METHODS.inboxAnswer]: (input) => inbox.answerRequest(input),
+          [WS_METHODS.inboxRead]: (input) => inbox.markRead(input.id),
           [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
             scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
           [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),

@@ -399,8 +399,10 @@ object T3AgentNotifications {
     path: String?,
     id: Int,
   ): PendingIntent? {
-    val threadPath = path?.takeIf { it.startsWith("/threads/") }
-    val route = threadPath?.takeUnless { it.contains('?') || it.contains('#') } ?: "/"
+    val route = path?.takeIf {
+      (it.startsWith("/threads/") && !it.contains('?') && !it.contains('#')) ||
+        it.matches(Regex("/inbox/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", RegexOption.IGNORE_CASE))
+    } ?: "/"
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
       ?: return null
     intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse("$scheme:/$route"))

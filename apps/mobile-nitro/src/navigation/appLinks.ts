@@ -8,6 +8,7 @@ import type { ServerSettingsPage, SettingsRoutes } from "../routes.ts";
  * workflow runs in Chats, pull requests and issues in PRs, settings pages in Settings.
  */
 export type AppLink =
+  | { readonly kind: "inbox"; readonly requestId: string }
   | { readonly kind: "chats" }
   | { readonly kind: "usage" }
   | { readonly kind: "workflows" }
@@ -260,6 +261,16 @@ export function parseAppLink(href: string): AppLink | null {
       const runId = decode(segments[2]);
       if (!environmentId || !runId || segments.length !== 3) return null;
       return { kind: "workflow-run", environmentId, runId };
+    }
+    case "inbox": {
+      const requestId = segments[1];
+      if (
+        segments.length !== 2 ||
+        !requestId ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)
+      )
+        return null;
+      return { kind: "inbox", requestId };
     }
     case "threads": {
       const environmentId = decode(segments[1]);

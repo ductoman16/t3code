@@ -1,8 +1,10 @@
 import { useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
-import { BackHandler, Keyboard, type TextInputInstance } from "react-native";
+import { BackHandler, Keyboard, View, type TextInputInstance } from "react-native";
 
+import { useInboxButton } from "../../inbox/useInboxButton";
+import { IconButton } from "../../../components/ui/IconButton";
 import { AppBar } from "../../../components/ui/AppBar";
 import { useWorkspaceConnectionState } from "../../../state/workspace";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
@@ -17,6 +19,7 @@ import {
 export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
   const gt = useGT();
   const navigation = useNavigation();
+  const inbox = useInboxButton();
   const workspace = useWorkspaceTabControls();
   const threadsSelected = useWorkspaceTabsSelector((state) => state.selectedTab === "threads");
   const isTabActive = workspace?.isTabActive;
@@ -68,10 +71,21 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
     <AppBar
       title="T3 Code"
       titleContent={
-        <WorkspaceBrandTitle
-          accessibilityLabel={props.accessibilityLabel}
-          onOpenEnvironments={props.onOpenEnvironments}
-        />
+        <View className="flex-row items-center">
+          <WorkspaceBrandTitle
+            accessibilityLabel={props.accessibilityLabel}
+            onOpenEnvironments={props.onOpenEnvironments}
+          />
+          {inbox.available ? (
+            <IconButton
+              accessibilityLabel={gt`Inbox`}
+              icon="tray"
+              variant={inbox.unread ? "tonal" : "standard"}
+              tintColorClassName="accent-header-foreground"
+              onPress={inbox.open}
+            />
+          ) : null}
+        </View>
       }
       search={{
         inputRef: searchInputRef,

@@ -1,4 +1,11 @@
 import {
+  InboxSnapshot,
+  InboxAnswerInput,
+  InboxReadInput,
+  InboxRequest,
+  InboxError,
+} from "./inbox.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -722,6 +729,9 @@ export const WS_METHODS = {
   workflowsSaveDefinition: "workflows.saveDefinition",
   workflowsDeleteDefinition: "workflows.deleteDefinition",
 
+  inboxSubscribe: "inbox.subscribe",
+  inboxAnswer: "inbox.answer",
+  inboxRead: "inbox.read",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
@@ -2685,6 +2695,22 @@ const WsWorkflowsDeleteDefinitionRpc = Rpc.make(WS_METHODS.workflowsDeleteDefini
   error: EnvironmentAuthorizationError,
 });
 
+const WsInboxSubscribeRpc = Rpc.make(WS_METHODS.inboxSubscribe, {
+  payload: Schema.Struct({ includeAnswered: Schema.optionalKey(Schema.Boolean) }),
+  success: InboxSnapshot,
+  error: Schema.Union([InboxError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+const WsInboxAnswerRpc = Rpc.make(WS_METHODS.inboxAnswer, {
+  payload: InboxAnswerInput,
+  success: InboxRequest,
+  error: Schema.Union([InboxError, EnvironmentAuthorizationError]),
+});
+const WsInboxReadRpc = Rpc.make(WS_METHODS.inboxRead, {
+  payload: InboxReadInput,
+  success: Schema.Void,
+  error: Schema.Union([InboxError, EnvironmentAuthorizationError]),
+});
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -2913,6 +2939,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,
   WsScheduledTasksDeleteRpc,
+  WsInboxSubscribeRpc,
+  WsInboxAnswerRpc,
+  WsInboxReadRpc,
   WsScheduledTasksRunNowRpc,
   WsScheduledTasksRotateWebhookTokenRpc,
   WsSecretsAnswerRequestRpc,

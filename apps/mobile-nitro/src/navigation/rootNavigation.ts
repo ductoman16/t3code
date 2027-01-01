@@ -443,6 +443,14 @@ export function openAppLink(link: AppLink): void {
       );
       return;
     }
+    case "inbox":
+      showDetailInTab(
+        hasTab("Chats") ? "Chats" : "SettingsTab",
+        { name: "Inbox", params: { requestId: link.requestId } },
+        [],
+        (route) => route.name === "Inbox" && routeParams(route).requestId === link.requestId,
+      );
+      return;
     case "new-chat":
       beginNewChat();
       if (link.promptSearch) {

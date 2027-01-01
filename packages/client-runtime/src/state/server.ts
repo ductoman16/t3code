@@ -1787,6 +1787,10 @@ export function createServerEnvironmentAtoms<R, E>(
         return Atom.make((get) => snapshot(get)?.definition?.revision);
       },
     }),
+    inboxLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:inbox:live",
+      tag: WS_METHODS.inboxSubscribe,
+    }),
     scheduledTasksLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
@@ -2203,6 +2207,22 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.scheduledTasksDelete,
       scheduler: configScheduler,
       concurrency: configConcurrency,
+    }),
+    inboxAnswer: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:inbox:Answer",
+      tag: WS_METHODS.inboxAnswer,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.id]),
+      },
+    }),
+    inboxRead: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:inbox:Read",
+      tag: WS_METHODS.inboxRead,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.id]),
+      },
     }),
     // Deliberately not on the config lane: run-now blocks until the run is
     // dispatched, and a slow run must not stall settings/keybinding/provider

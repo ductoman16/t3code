@@ -78,6 +78,7 @@ import {
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
 import { FeedbackToolkit } from "../../apps/server/src/mcp/toolkits/feedback/tools.ts";
+import { InboxToolkit } from "../../apps/server/src/mcp/toolkits/inbox/tools.ts";
 import {
   automaticFeedbackNote,
   FEEDBACK_AWAITING_APPROVAL_NOTE,
@@ -590,6 +591,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   ThemeToolkit,
   HomeWidgetToolkit,
   FeedbackToolkit,
+  InboxToolkit,
   PreviewControlsToolkit,
   WorktreeToolkit,
   PullRequestsToolkit,

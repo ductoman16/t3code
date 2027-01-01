@@ -298,6 +298,7 @@ interface ChatMarkdownProps {
     | undefined;
   threadRef?: ScopedThreadRef | undefined;
   pullRequestPanelRef?: ScopedThreadRef | undefined;
+  onOpenThreadPanel?: (() => void) | undefined;
   projectId?: ProjectId | undefined;
   environmentId?: EnvironmentId | undefined;
   onTaskListChange?: ((input: { markerOffset: number; checked: boolean }) => void) | undefined;
@@ -762,6 +763,7 @@ function useChatMarkdownState(
     agentDirectories,
     threadRef,
     pullRequestPanelRef,
+    onOpenThreadPanel,
     projectId,
     environmentId: explicitEnvironmentId,
     onTaskListChange,
@@ -999,10 +1001,20 @@ function useChatMarkdownState(
         : payload.html,
     );
   };
-  const openChangeRequestLink = useOpenChangeRequestLink(threadRef, pullRequestPanelRef, projectId);
+  function revealThreadPanel<Args extends unknown[]>(open: (...args: Args) => boolean) {
+    if (!onOpenThreadPanel) return open;
+    return (...args: Args) => {
+      const opened = open(...args);
+      if (opened) onOpenThreadPanel();
+      return opened;
+    };
+  }
+  const openChangeRequestLink = revealThreadPanel(
+    useOpenChangeRequestLink(threadRef, pullRequestPanelRef, projectId),
+  );
   const startDeferredLinkOpen = () =>
     startDeferredChangeRequestLinkOpen(pullRequestPanelRef ?? threadRef);
-  const openIssueLink = useOpenIssueLink(threadRef, pullRequestPanelRef);
+  const openIssueLink = revealThreadPanel(useOpenIssueLink(threadRef, pullRequestPanelRef));
   const openDeferredMarkdownLink = useOpenLink(threadRef);
   const openInSystemBrowser = useOpenInSystemBrowser(environmentId);
   const openExternalLink = (href: string) =>

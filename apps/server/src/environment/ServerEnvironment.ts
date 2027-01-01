@@ -314,6 +314,7 @@ export const make = Effect.gen(function* () {
       voiceM4a: (yield* findVoiceDecoder) ? "decode" : "passthrough",
       // Kokoro's ONNX runtime ships binaries for the same hosts as transcription.
       voiceSynthesis: isSpeechPlatformSupported(hostPlatform, hostArchitecture, hostLibc),
+      inbox: true,
       ...(serverSelfUpdate === null ? {} : { serverSelfUpdate }),
       ...(serverInstallation === null ? {} : { serverInstallation }),
       ...(serverSelfUpdate === "boot-service" || desktopAppUpdate

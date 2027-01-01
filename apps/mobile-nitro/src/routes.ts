@@ -1,3 +1,4 @@
+import type { InboxSelection } from "@t3tools/client-runtime/inbox";
 import type { ScheduledTaskTemplate } from "@t3tools/client-runtime/scheduled-task-templates";
 import type { IssueCandidatesTarget } from "@t3tools/client-runtime/state/issues";
 import type { DefaultBranchConfirmableAction } from "@t3tools/client-runtime/state/vcs";
@@ -160,6 +161,7 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly turnCount?: number;
     readonly path?: string;
   };
+  Inbox: InboxSelection | undefined;
   /** An agent's HTML render full screen. */
   HtmlRender: {
     readonly citeItemId?: TurnItemId;

@@ -1,3 +1,4 @@
+import { InboxService, type InboxAlert } from "../inbox/InboxService.ts";
 import { makeForegroundWorkTracker } from "../orchestration-v2/foregroundWork.ts";
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
 import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -342,6 +343,7 @@ const hasSideChatResult = (environmentId: EnvironmentId, thread: AgentAwarenessT
   projectThreadAwarenessV2({ environmentId, project: { title: "" }, thread }) !== null;
 
 function resolveAgentAwarenessRelayPublishSnapshot(input: {
+  readonly inbox: InboxAlert | undefined;
   readonly environmentId: EnvironmentId;
   readonly thread: Option.Option<AgentAwarenessThread>;
   readonly project: Option.Option<Project>;
@@ -382,6 +384,35 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
     ...awarenessInput,
     pendingSubagentRequest: input.pendingSubagentRequest,
   });
+  // A later run or completion retires the phone alert, even after settlement.
+  // The request stays in the inbox until the user answers it.
+  const thread = input.thread.value;
+  const lastRunEvent = thread.latestRunCompletedAt ?? thread.latestRunRequestedAt;
+  if (
+    input.inbox &&
+    (!lastRunEvent || Date.parse(input.inbox.createdAt) > DateTime.toEpochMillis(lastRunEvent)) &&
+    state?.phase !== "waiting_for_input" &&
+    state?.phase !== "waiting_for_approval" &&
+    state?.phase !== "failed"
+  ) {
+    return {
+      projectId: thread.projectId,
+      state: {
+        environmentId: input.environmentId,
+        threadId: thread.id,
+        projectTitle: input.project.value.title,
+        threadTitle: thread.title,
+        modelTitle: thread.modelSelection.model,
+        phase: "waiting_for_input",
+        headline: "New inbox request",
+        updatedAt: input.inbox.createdAt,
+        deepLink: `/inbox/${input.inbox.id}`,
+      },
+      subagentWait: null,
+      waitRequestId: input.inbox.id,
+      reason: "snapshot",
+    };
+  }
   const childDrivesWait =
     input.pendingSubagentRequest !== null &&
     state?.phase !== projectThreadAwarenessV2(awarenessInput)?.phase;
@@ -451,6 +482,7 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
 }
 
 export interface AgentAwarenessSource {
+  readonly alerts: Stream.Stream<readonly InboxAlert[]>;
   readonly threads: Pick<
     ThreadManagement.ThreadManagementService["Service"],
     "getAgentAwarenessSnapshot" | "streamReactorEvents"
@@ -462,7 +494,9 @@ export interface AgentAwarenessSource {
 export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(function* ({
   threads,
   projects,
+  alerts,
 }: AgentAwarenessSource) {
+  let inboxByThread = new Map<ThreadId, InboxAlert & { announced: boolean }>();
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const random = yield* SecureRandom.SecureRandom;
@@ -479,7 +513,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
   // can move without a new wait, so a rename keeps the published time and Android does not re-alert.
   const publishedWaitByThread = new Map<
     ThreadId,
-    { readonly identity: string; readonly updatedAt: string }
+    { readonly identity: string; readonly updatedAt: string; readonly requestId: string | null }
   >();
   // Android keys alerts by phase and time. Keep each child's first alert time
   // even when a sibling's newer request temporarily takes over the parent row.
@@ -729,6 +763,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     if (
       threadShell !== null &&
       !isListedThreadLineage(threadShell.lineage) &&
+      !inboxByThread.has(threadId) &&
       !relayMayHoldRow &&
       (!heldCompletions.has(threadId) || threadShell.activeRunId !== null) &&
       !hasSideChatResult(environmentId, threadShell)
@@ -746,7 +781,12 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     const project = Option.isSome(thread)
       ? yield* projects.getById(thread.value.projectId)
       : Option.none<Project>();
+    // Cancelling a queued run can move the latest run time backwards. Keep a
+    // published request visible, but never restore it over a newer relay state.
+    const inbox = inboxByThread.get(threadId);
+    const publishedWait = publishedWaitByThread.get(threadId);
     const snapshot = resolveAgentAwarenessRelayPublishSnapshot({
+      inbox: inbox?.announced && publishedWait?.requestId !== inbox.id ? undefined : inbox,
       environmentId,
       thread,
       project,
@@ -836,6 +876,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
         Option.isSome(thread) &&
         thread.value.settledOverride === "settled"
           ? resolveAgentAwarenessRelayPublishSnapshot({
+              inbox: undefined,
               environmentId,
               thread: Option.some({ ...thread.value, settledOverride: null }),
               project,
@@ -882,7 +923,6 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
 
     const childWait = snapshot.subagentWait;
     const childAlert = childWait?.child.alert;
-    const publishedWait = publishedWaitByThread.get(threadId);
     const projectedState =
       snapshot.state !== null &&
       childAlert !== undefined &&
@@ -916,7 +956,9 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       heartbeatDueByWorkingThread.delete(threadId);
     }
     if (state !== null && isWaitingPhase(state.phase)) {
+      if (inbox && snapshot.waitRequestId === inbox.id) inbox.announced = true;
       publishedWaitByThread.set(threadId, {
+        requestId: snapshot.waitRequestId,
         identity: waitIdentity(state, snapshot.waitRequestId),
         updatedAt: state.updatedAt,
       });
@@ -1113,6 +1155,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
         threads: activitySnapshot.threads,
       }),
       ...pendingRemovals,
+      ...inboxByThread.keys(),
     ]);
     if (activeThreadIds.size === 0) {
       yield* Effect.logDebug("agent activity snapshot has no publishable threads");
@@ -1240,6 +1283,26 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
           ),
         ),
       );
+      yield* forkParked(
+        alerts.pipe(
+          Stream.runForEach((rows) => {
+            const previous = inboxByThread;
+            inboxByThread = new Map(
+              rows.map((row) => {
+                const current = previous.get(row.threadId);
+                return [
+                  row.threadId,
+                  current?.id === row.id ? current : { ...row, announced: false },
+                ];
+              }),
+            );
+            const changed = [...new Set([...previous.keys(), ...inboxByThread.keys()])].filter(
+              (id) => previous.get(id)?.id !== inboxByThread.get(id)?.id,
+            );
+            return Effect.forEach(changed, enqueueThreadPublish, { discard: true });
+          }),
+        ),
+      );
       const isForegroundItem = makeForegroundWorkTracker();
       yield* forkParked(
         Stream.runForEach(threads.streamReactorEvents("withTurnItems"), (event) => {
@@ -1271,7 +1334,8 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
 export const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
-  return yield* makeWithSource({ threads, projects });
+  const { alerts } = yield* InboxService;
+  return yield* makeWithSource({ threads, projects, alerts });
 });
 
 export const layer = Layer.effect(AgentAwarenessRelay, make);

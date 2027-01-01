@@ -169,6 +169,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly respond?: (attempt: number) => Response | Promise<Response>;
     readonly linked?: boolean;
     readonly readShell?: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null>;
+    readonly alerts?: NonNullable<AgentAwarenessRelay.AgentAwarenessSource["alerts"]>;
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
     readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
     readonly sharedSecrets?: ServerSecretStore.ServerSecretStore["Service"];
@@ -276,7 +277,11 @@ const makeTestRelay = Effect.fnUntraced(function* (
     getById: () => Ref.get(currentProject).pipe(Effect.asSome),
   };
   const layerSecrets = Layer.succeed(ServerSecretStore.ServerSecretStore, secrets);
-  const relay = yield* AgentAwarenessRelay.makeWithSource({ threads, projects }).pipe(
+  const relay = yield* AgentAwarenessRelay.makeWithSource({
+    threads,
+    projects,
+    alerts: options.alerts ?? Stream.empty,
+  }).pipe(
     Effect.provide(
       Layer.mergeAll(
         EnvironmentKeys.layer,
@@ -303,7 +308,123 @@ const makeTestRelay = Effect.fnUntraced(function* (
   };
 });
 
+const firstRequest = {
+  id: "12345678-1234-4567-8901-123456789abc",
+  createdAt: "2026-10-01T00:00:00.000Z",
+};
+const nextRequest = {
+  id: "22345678-1234-4567-8901-123456789abc",
+  createdAt: "2026-10-01T00:03:00.000Z",
+};
+
+const startInboxRelay = Effect.fnUntraced(function* (thread: OrchestrationV2ThreadShell) {
+  const pulls = yield* Queue.unbounded<void>();
+  const events = yield* Queue.unbounded<readonly import("../inbox/InboxService.ts").InboxAlert[]>();
+  const alerts = Stream.fromEffectRepeat(
+    Queue.offer(pulls, undefined).pipe(Effect.andThen(Queue.take(events))),
+  );
+  const { relay, publications, currentShell } = yield* makeTestRelay({ alerts });
+  yield* Ref.set(currentShell, thread);
+  yield* relay.start();
+  yield* Queue.take(pulls);
+  const updateInbox = Effect.fnUntraced(function* (request: typeof firstRequest | null) {
+    yield* Queue.offer(events, request ? [{ ...request, threadId: thread.id }] : []);
+    yield* Queue.take(pulls);
+    yield* relay.drain;
+  });
+  const updateThread = Effect.fnUntraced(function* (next: OrchestrationV2ThreadShell) {
+    yield* Ref.set(currentShell, next);
+    yield* relay.publishThread(thread.id);
+    yield* relay.drain;
+  });
+  const confirm = TestClock.adjust("5 seconds").pipe(Effect.andThen(relay.drain));
+  yield* updateInbox(firstRequest);
+  return { updateInbox, updateThread, confirm, publications };
+});
+
 describe("AgentAwarenessRelay", () => {
+  it.effect.each(["listed", "subagent"] as const)(
+    "alerts once for an inbox request and clears it when read (%s)",
+    (scenario) =>
+      Effect.gen(function* () {
+        const thread =
+          scenario === "subagent"
+            ? waitingChild({ pendingRuntimeRequest: null })
+            : shell({ status: "idle" });
+        const { updateInbox, updateThread, confirm, publications } = yield* startInboxRelay(thread);
+        yield* updateInbox(firstRequest);
+        yield* updateThread(thread);
+        assert.equal(publications.length, 1);
+        yield* updateInbox(null);
+        yield* confirm;
+        assert.deepStrictEqual(
+          publications.map((p) => p.state?.deepLink),
+          ["/inbox/12345678-1234-4567-8901-123456789abc", undefined],
+        );
+      }),
+  );
+
+  it.effect("an unread request does not hide completion or alert again after settlement", () =>
+    Effect.gen(function* () {
+      const { updateThread, confirm, updateInbox, publications } = yield* startInboxRelay(
+        shell({ status: "idle" }),
+      );
+      const finished = DateTime.makeUnsafe("2026-10-01T00:01:00.000Z");
+      const completed = shell({
+        status: "completed",
+        updatedAt: finished,
+        latestRunCompletedAt: finished,
+      });
+      yield* updateThread(completed);
+      yield* confirm;
+      yield* updateThread({ ...completed, settledOverride: "settled" });
+      yield* confirm;
+      const next = DateTime.makeUnsafe("2026-10-01T00:02:00.000Z");
+      yield* updateThread(
+        shell({ status: "running", latestRunRequestedAt: next, updatedAt: next }),
+      );
+      assert.deepStrictEqual(
+        publications.map((p) => p.state?.phase),
+        ["waiting_for_input", "completed", undefined, "running"],
+      );
+      yield* updateInbox(nextRequest);
+      assert.equal(
+        publications.at(-1)?.state?.deepLink,
+        "/inbox/22345678-1234-4567-8901-123456789abc",
+      );
+    }),
+  );
+
+  it.effect("steering or deleting a queued message cannot re-alert an unread request", () =>
+    Effect.gen(function* () {
+      const running = shell({ status: "running", latestRunRequestedAt: DateTime.makeUnsafe(NOW) });
+      const { updateThread, updateInbox, publications } = yield* startInboxRelay(running);
+      const queued = DateTime.makeUnsafe("2026-10-01T00:01:00.000Z");
+      yield* updateThread(
+        shell({
+          status: "queued",
+          activityRunStatus: "running",
+          latestRunRequestedAt: queued,
+          updatedAt: queued,
+        }),
+      );
+      yield* updateInbox({ ...firstRequest });
+      // Cancelling the queued run makes the earlier run the latest again.
+      yield* updateThread({
+        ...running,
+        updatedAt: DateTime.makeUnsafe("2026-10-01T00:02:00.000Z"),
+      });
+      assert.deepStrictEqual(
+        publications.map((p) => p.state?.phase),
+        ["waiting_for_input", "running"],
+      );
+      yield* updateInbox(nextRequest);
+      assert.equal(
+        publications.at(-1)?.state?.deepLink,
+        "/inbox/22345678-1234-4567-8901-123456789abc",
+      );
+    }),
+  );
   it.effect.each(["command", "user_input"] as const)(
     "publishes a second top-level %s wait that replaces the first",
     (kind) =>

@@ -11,6 +11,14 @@ import {
   routeAgentNotificationResponseOnce,
 } from "./notificationPayload";
 
+it("allows only inbox request ids as notification destinations", () => {
+  const deepLink = "/inbox/12345678-1234-4567-8901-123456789abc";
+  expect(extractAgentNotificationDeepLink(responseWithData({ deepLink }))).toBe(deepLink);
+  expect(
+    extractAgentNotificationDeepLink(responseWithData({ deepLink: deepLink + "/more" })),
+  ).toBeNull();
+});
+
 const readyQueue = vi.hoisted(() => [] as Array<() => void>);
 
 vi.mock("expo-notifications", () => ({

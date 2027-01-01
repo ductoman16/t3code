@@ -16,9 +16,13 @@ type Voice = NonNullable<
 
 // Imported on first use: the ONNX runtime is a large native library most servers never load.
 export async function loadKokoro(cacheDirectory: string): Promise<KokoroVoice> {
+  // The standalone server needs file URLs. Only the ESM build of Transformers
+  // carries our patch to run without the image library sharp.
   const [{ KokoroTTS }, { env }] = await Promise.all([
-    import("kokoro-js"),
-    import("@huggingface/transformers"),
+    import(import.meta.resolve("kokoro-js")) as Promise<typeof import("kokoro-js")>,
+    import(import.meta.resolve("@huggingface/transformers")) as Promise<
+      typeof import("@huggingface/transformers")
+    >,
   ]);
   env.cacheDir = cacheDirectory;
   const tts = await KokoroTTS.from_pretrained(MODEL, { dtype: "fp32", device: "cpu" });
