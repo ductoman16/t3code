@@ -1,5 +1,4 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Option from "effect/Option";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
@@ -263,71 +262,86 @@ it.effect("keeps listening for inbox alerts after a failed read", () =>
   }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
 
-it.effect(
-  "only pushes fresh unread requests and retries a failed send without exposing the question",
-  () =>
-    Effect.gen(function* () {
-      const { service } = yield* harness;
-      yield* service.postRequest(makeRequest({ content: "stale" }));
-      yield* TestClock.adjust("6 minutes");
-      const read = yield* service.postRequest(makeRequest({ content: "read" }));
-      yield* service.markRead(read.id);
-      const withdrawn = yield* service.postRequest(makeRequest({ content: "withdrawn" }));
-      yield* service.withdrawRequest({ id: withdrawn.id, threadId });
-      const request = yield* service.postRequest(makeRequest());
-      const sends: string[] = [];
-      const tick = InboxPush.deliver((id) =>
-        Effect.gen(function* () {
-          sends.push(id);
-          if (sends.length === 1) return yield* Effect.fail(503);
-        }),
-      );
-      yield* tick;
-      yield* tick;
-      assert.deepEqual(sends, [request.id]);
-      yield* TestClock.adjust("1 minute");
-      yield* tick;
-      yield* service.postRequest(makeRequest());
-      yield* TestClock.adjust("1 minute");
-      yield* tick;
-      assert.deepEqual(sends, [request.id, request.id]);
-      assert.deepEqual(InboxPush.message("phone", request.id), {
-        token: "phone",
-        data: { t3_kind: "inbox", request_id: request.id },
-        android: {
-          priority: "HIGH",
-          restricted_package_name: "com.t3tools.t3code.dev",
-        },
-      });
-    }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
-);
-
-it.effect("only sends to the latest paired phone while its session is active", () =>
+it.effect("keeps unread alerts until a paired phone receives them and retries failed sends", () =>
   Effect.gen(function* () {
+    const { service } = yield* harness;
+    // Run registered work to completion, including secret-store I/O, before each assertion.
+    const work = yield* Deferred.make<Effect.Effect<void>>();
+    const register: Scheduler.Scheduler["Service"]["register"] = Effect.fnUntraced(function* <E, R>(
+      _name: string,
+      run: Effect.Effect<void, E, R>,
+    ) {
+      const context = yield* Effect.context<R>();
+      yield* Deferred.succeed(work, run.pipe(Effect.provideContext(context), Effect.orDie));
+    });
+    const tick = Deferred.await(work).pipe(Effect.flatten);
     const sessions = yield* SessionStore.SessionStore;
     const phone = yield* sessions.issue({ subject: "android" });
     const secrets = yield* ServerSecretStore.ServerSecretStore;
-    const register = yield* InboxPush.makeRegistration;
-    yield* expectRefusal(register(phone.sessionId, "unconfigured"));
+    const requests: unknown[] = [];
+    const push = InboxPush.layerWithClient(() => ({
+      getAccessToken: async () => ({ token: "test" }),
+      request: async ({ url, method, data }) => {
+        requests.push({ url, method, data });
+        if (requests.length === 1) throw { response: { status: 503 } };
+      },
+    })).pipe(
+      Layer.provide(Layer.succeed(Scheduler.Scheduler, { register })),
+      Layer.provide(Layer.succeed(InboxService.InboxService, service)),
+    );
+    const disabled = Context.get(yield* Layer.build(push), InboxPush.InboxPush);
+    yield* expectRefusal(disabled.registerDevice(phone.sessionId, "unconfigured"));
     yield* secrets.set("inbox-fcm-account", new TextEncoder().encode("{}"));
-    yield* expectRefusal(register(phone.sessionId, "malformed"));
+    const malformed = Context.get(yield* Layer.build(push), InboxPush.InboxPush);
+    yield* expectRefusal(malformed.registerDevice(phone.sessionId, "malformed"));
     yield* secrets.set(
       "inbox-fcm-account",
       new TextEncoder().encode(
         '{"project_id":"inbox-test","client_email":"sender@example.com","private_key":"unused"}',
       ),
     );
-    assert.isTrue(Option.isNone(yield* InboxPush.activeDeviceToken));
-    yield* register(phone.sessionId, "first");
-    yield* register(phone.sessionId, "rotated");
-    assert.deepEqual(yield* InboxPush.activeDeviceToken, Option.some("rotated"));
+    const { registerDevice } = Context.get(yield* Layer.build(push), InboxPush.InboxPush);
+    const read = yield* service.postRequest(makeRequest({ content: "read" }));
+    yield* service.markRead(read.id);
+    const withdrawn = yield* service.postRequest(makeRequest({ content: "withdrawn" }));
+    yield* service.withdrawRequest({ threadId, id: withdrawn.id });
+    const item = yield* service.postRequest(makeRequest());
+    yield* tick;
+    yield* TestClock.adjust("6 minutes");
+    assert.deepEqual(requests, []);
+    yield* registerDevice(phone.sessionId, "first");
+    yield* registerDevice(phone.sessionId, "rotated");
+    yield* tick;
+    yield* tick;
+    const expected = {
+      url: "https://fcm.googleapis.com/v1/projects/inbox-test/messages:send",
+      method: "POST",
+      data: {
+        message: {
+          token: "rotated",
+          data: { t3_kind: "inbox", request_id: item.id },
+          android: { priority: "HIGH", restricted_package_name: "com.t3tools.t3code.dev" },
+        },
+      },
+    };
+    assert.deepEqual(requests, [expected]);
+    yield* TestClock.adjust("1 minute");
+    yield* service.postRequest(makeRequest());
+    yield* tick;
+    assert.deepEqual(requests, [expected, expected]);
     yield* sessions.revoke(phone.sessionId);
-    assert.isTrue(Option.isNone(yield* InboxPush.activeDeviceToken));
+    yield* service.postRequest(makeRequest({ content: "revoked" }));
+    yield* tick;
+    assert.equal(requests.length, 2);
+    const paired = yield* sessions.issue({ subject: "new-phone" });
+    yield* registerDevice(paired.sessionId, "new");
+    yield* tick;
+    assert.equal(requests.length, 3);
   }).pipe(
     Effect.scoped,
     Effect.provide(
       SessionStore.layer.pipe(
-        Layer.provide(SqlitePersistence.layerMemory),
+        Layer.provideMerge(SqlitePersistence.layerMemory),
         Layer.provideMerge(ServerSecretStore.layer),
         Layer.provide(
           Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {

@@ -60,8 +60,17 @@ The relay sends Android push notifications directly via FCM HTTP v1 (no Expo Pus
 
 1. Register each Android package (`com.t3tools.t3code.{dev,preview}` / `com.t3tools.t3code`) in Firebase and download `google-services.json`.
 2. Pass `T3CODE_ANDROID_GOOGLE_SERVICES_FILE=/abs/path/google-services.json` when prebuilding/building locally or as an EAS file variable (available to fingerprint generation as well).
-3. Enable the FCM API and store the Firebase service-account JSON only in the relay's `FCM_SERVICE_ACCOUNT` secret (never in EAS app env or the repo). Set `APNS_ENABLED=false` for an Android-only relay stage.
+3. For hosted delivery, enable the FCM API and store the Firebase service-account JSON in the relay's `FCM_SERVICE_ACCOUNT` secret (never in EAS app env or the repo). Set `APNS_ENABLED=false` for an Android-only relay stage.
 4. For local smoke/watch verification without deploying a relay, use `vp run push:android:smoke` and `vp run push:android:watch` from `infra/relay`.
+
+### Private Android inbox alerts
+
+A personal T3 server can send inbox alerts directly through its own Firebase project. The phone builds the alert locally from a request ID. No hosted activity feed is needed.
+
+1. Register `com.t3tools.t3code.dev` in Firebase and enable the FCM API. Give a dedicated service account only `cloudmessaging.messages.create`.
+2. On the server, save its JSON key as `inbox-fcm-account.bin` in the T3 secrets directory with mode `0600`. Keep this key out of the repository and phone build. Restart T3.
+3. Set `T3CODE_ANDROID_GOOGLE_SERVICES_FILE` to the project's Android client configuration and `T3CODE_INBOX_PUSH_ENVIRONMENT_ID` to the server's environment ID. Set both for prebuild and the development app build, then reinstall the app.
+4. Open the paired environment and allow notifications. The most recently registered phone receives alerts while its session is active. Revoke that session to stop sending to it.
 
 ## Desktop passkeys
 

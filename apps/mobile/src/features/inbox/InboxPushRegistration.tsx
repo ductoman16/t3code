@@ -1,5 +1,6 @@
+import { inboxPushTarget, inboxTokenListener } from "./inboxToken";
 import { useAtomValue } from "@effect/atom-react";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import { requestAgentNotificationPermission } from "../agent-awareness/notificationPermissions";
 import { environmentPresentations } from "../../state/presentation";
@@ -12,10 +13,8 @@ import { useEnvironmentSessionId } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 
 export function InboxPushRegistration() {
-  // Never disclose a device token to another paired environment advertising this RPC.
-  const target: unknown = Constants.expoConfig?.extra?.inboxPushEnvironmentId;
-  if (Platform.OS !== "android" || typeof target !== "string" || !target) return null;
-  return <Register environmentId={EnvironmentId.make(target)} />;
+  const target = inboxPushTarget(Platform.OS, Constants.expoConfig?.extra?.inboxPushEnvironmentId);
+  return target ? <Register environmentId={target} /> : null;
 }
 
 function Register({ environmentId }: { environmentId: EnvironmentId }) {
@@ -34,13 +33,11 @@ function Register({ environmentId }: { environmentId: EnvironmentId }) {
   useEffect(() => {
     if (!connected || !enabled || !allowed || !session) return;
     let disposed = false;
-    let latest: string | undefined;
+    const registerToken = inboxTokenListener(
+      async (token) => (await publish(token))._tag === "Success",
+    );
     const onToken = (token: Notifications.DevicePushToken) => {
-      if (disposed || token.type !== "android" || token.data === latest) return;
-      latest = token.data;
-      void publish(token.data).then((result) => {
-        if (result._tag !== "Success" && latest === token.data) latest = undefined;
-      });
+      if (!disposed && token.type === "android") void registerToken(token.data);
     };
     let subscription: ReturnType<typeof Notifications.addPushTokenListener> | undefined;
     void Effect.runPromise(requestAgentNotificationPermission)
@@ -48,7 +45,7 @@ function Register({ environmentId }: { environmentId: EnvironmentId }) {
         if (disposed || permission.type !== "granted") return;
         subscription = Notifications.addPushTokenListener(onToken);
         const token = await Notifications.getDevicePushTokenAsync();
-        if (!latest) onToken(token);
+        if (!disposed && token.type === "android") await registerToken(token.data, true);
       })
       .catch(() => {
         if (!disposed)
