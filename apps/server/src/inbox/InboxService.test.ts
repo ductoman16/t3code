@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -301,7 +302,15 @@ it.effect("keeps unread alerts until a paired phone receives them and retries fa
         const message = data.message.data;
         if ("cleared" in message) {
           clears.push(message);
-          if (clears.length === 1) throw { response: { status: 503 } };
+          if (data.message.token === "expired") {
+            throw {
+              response: {
+                status: 404,
+                data: { error: { details: [{ errorCode: "UNREGISTERED" }] } },
+              },
+            };
+          }
+          if (clears.length === 1) throw { response: { status: 404 } };
           return;
         }
         const request = { url, method, data: { message: { ...data.message, data: message } } };
@@ -430,13 +439,21 @@ it.effect("keeps unread alerts until a paired phone receives them and retries fa
     yield* tick;
     yield* service.withdrawRequest({ id: pending.id, threadId });
     yield* tick;
+    yield* registerDevice(paired.sessionId, { token: "expired", titleKey });
     yield* service.deleteForThread(threadId);
+    yield* tick;
+    assert.isTrue(Option.isNone(yield* secrets.get("inbox-fcm-device")));
+    yield* TestClock.adjust("1 minute");
+    yield* tick;
+    assert.equal(clears.length, 4);
+    yield* registerDevice(paired.sessionId, { token: "replacement", titleKey });
     yield* tick;
     yield* tick;
     assert.deepEqual(clears, [
       clear(item.id),
       clear(item.id),
       clear(pending.id),
+      clear(payload.request_id),
       clear(payload.request_id),
     ]);
   }).pipe(
