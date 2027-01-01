@@ -1,7 +1,17 @@
 import { it, expect } from "vite-plus/test";
 import { ThreadId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { InboxRequestId } from "@t3tools/contracts/inbox";
-import { inboxArrivals, inboxView, inboxSelection, type InboxItem } from "./inbox.ts";
+import type { ServerConfig } from "@t3tools/contracts/server";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import {
+  createInboxAtom,
+  inboxArrivals,
+  inboxView,
+  inboxSelection,
+  type InboxItem,
+} from "./inbox.ts";
 const item: InboxItem = {
   id: InboxRequestId.make("request"),
   environmentId: EnvironmentId.make("a"),
@@ -30,23 +40,25 @@ it("isolates thread filters, selections and history across servers", () => {
   expect(inboxView(rows, null, true, inboxSelection(rows[2]!)).current).toBe(rows[2]);
   expect(inboxView(rows, null, true, null).rows).toEqual([rows[2]]);
 });
-it("counts read requests until answered or withdrawn, even when viewing history", () => {
-  const rows = [
-    item,
-    { ...other, read: true },
-    { ...item, id: InboxRequestId.make("answered"), status: "answered" as const },
-    { ...item, id: InboxRequestId.make("withdrawn"), status: "withdrawn" as const },
+it("keeps read requests in the badge until answered or withdrawn", () => {
+  const config = { environment: { capabilities: { inbox: true } } } as ServerConfig;
+  const configs = Atom.make(new Map([[item.environmentId, config]]));
+  const count = (requests: InboxItem[]) => {
+    const inbox = createInboxAtom(
+      configs,
+      () => Atom.make(AsyncResult.success({ requests })),
+      true,
+    );
+    return AtomRegistry.make().get(inbox).openCount;
+  };
+  const read = { ...item, id: InboxRequestId.make("read"), read: true };
+  const closed: InboxItem[] = [
+    { ...item, id: InboxRequestId.make("answered"), status: "answered" },
+    { ...item, id: InboxRequestId.make("withdrawn"), status: "withdrawn" },
   ];
-  expect(inboxView(rows, null, true, null).pending).toBe(2);
-  expect(
-    inboxView(
-      rows.map((row) => ({ ...row, read: true })),
-      null,
-      false,
-      null,
-    ).pending,
-  ).toBe(2);
-  expect(inboxView(rows.slice(2), null, false, null).pending).toBe(0);
+  expect(count([item, read, ...closed])).toBe(2);
+  expect(count([read, ...closed])).toBe(1);
+  expect(count(closed)).toBe(0);
 });
 it("keeps Answered on the list after a pending request is answered elsewhere", () => {
   const answered = { ...item, status: "answered" as const };

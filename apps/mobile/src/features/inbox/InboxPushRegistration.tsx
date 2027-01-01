@@ -55,7 +55,7 @@ function Register({ environmentId }: { environmentId: EnvironmentId }) {
       .catch(() => {
         if (!disposed)
           console.warn(
-            "Could not get the inbox push token. Check Firebase and Google Play services.",
+            "Could not register inbox alerts. Check the app version, Firebase and Google Play services.",
           );
       });
     return () => {
