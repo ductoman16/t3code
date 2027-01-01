@@ -1,7 +1,12 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import { InboxError } from "@t3tools/contracts/inbox";
-import { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -17,6 +22,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as McpToolAccessTestkit from "../mcp/McpToolAccess.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as InboxPush from "./InboxPush.ts";
 import * as InboxService from "./InboxService.ts";
 import type { InboxPostRequestInput } from "./InboxService.ts";
 
@@ -156,6 +162,7 @@ it.effect("keeps its migrations in its own ledger", () =>
     assert.deepEqual(yield* ledger, before);
     assert.deepEqual(yield* sql`SELECT migration_id, name FROM inbox_migrations`, [
       { migration_id: 1, name: "InboxRequests" },
+      { migration_id: 2, name: "InboxPush" },
     ]);
   }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
@@ -253,4 +260,97 @@ it.effect("keeps listening for inbox alerts after a failed read", () =>
     yield* service.markRead(posted.id);
     assert.deepEqual(yield* Queue.take(snapshots), []);
   }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("keeps unread alerts until a paired phone receives them and retries failed sends", () =>
+  Effect.gen(function* () {
+    const { service } = yield* harness;
+    // Run registered work to completion, including secret-store I/O, before each assertion.
+    const work = yield* Deferred.make<Effect.Effect<void>>();
+    const register: Scheduler.Scheduler["Service"]["register"] = Effect.fnUntraced(function* <E, R>(
+      _name: string,
+      run: Effect.Effect<void, E, R>,
+    ) {
+      const context = yield* Effect.context<R>();
+      yield* Deferred.succeed(work, run.pipe(Effect.provideContext(context), Effect.orDie));
+    });
+    const tick = Deferred.await(work).pipe(Effect.flatten);
+    const sessions = yield* SessionStore.SessionStore;
+    const phone = yield* sessions.issue({ subject: "android" });
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    const requests: unknown[] = [];
+    const push = InboxPush.layerWithClient(() => ({
+      getAccessToken: async () => ({ token: "test" }),
+      request: async ({ url, method, data }) => {
+        requests.push({ url, method, data });
+        if (requests.length === 1) throw { response: { status: 503 } };
+      },
+    })).pipe(
+      Layer.provide(Layer.succeed(Scheduler.Scheduler, { register })),
+      Layer.provide(Layer.succeed(InboxService.InboxService, service)),
+    );
+    const disabled = Context.get(yield* Layer.build(push), InboxPush.InboxPush);
+    yield* expectRefusal(disabled.registerDevice(phone.sessionId, "unconfigured"));
+    yield* secrets.set("inbox-fcm-account", new TextEncoder().encode("{}"));
+    const malformed = Context.get(yield* Layer.build(push), InboxPush.InboxPush);
+    yield* expectRefusal(malformed.registerDevice(phone.sessionId, "malformed"));
+    yield* secrets.set(
+      "inbox-fcm-account",
+      new TextEncoder().encode(
+        '{"project_id":"inbox-test","client_email":"sender@example.com","private_key":"unused"}',
+      ),
+    );
+    const { registerDevice } = Context.get(yield* Layer.build(push), InboxPush.InboxPush);
+    const read = yield* service.postRequest(makeRequest({ content: "read" }));
+    yield* service.markRead(read.id);
+    const withdrawn = yield* service.postRequest(makeRequest({ content: "withdrawn" }));
+    yield* service.withdrawRequest({ threadId, id: withdrawn.id });
+    const item = yield* service.postRequest(makeRequest());
+    yield* tick;
+    yield* TestClock.adjust("6 minutes");
+    assert.deepEqual(requests, []);
+    yield* registerDevice(phone.sessionId, "first");
+    yield* registerDevice(phone.sessionId, "rotated");
+    yield* tick;
+    yield* tick;
+    const expected = {
+      url: "https://fcm.googleapis.com/v1/projects/inbox-test/messages:send",
+      method: "POST",
+      data: {
+        message: {
+          token: "rotated",
+          data: { t3_kind: "inbox", request_id: item.id },
+          android: { priority: "HIGH", restricted_package_name: "com.t3tools.t3code.dev" },
+        },
+      },
+    };
+    assert.deepEqual(requests, [expected]);
+    yield* TestClock.adjust("1 minute");
+    yield* service.postRequest(makeRequest());
+    yield* tick;
+    assert.deepEqual(requests, [expected, expected]);
+    yield* sessions.revoke(phone.sessionId);
+    yield* service.postRequest(makeRequest({ content: "revoked" }));
+    yield* tick;
+    assert.equal(requests.length, 2);
+    const paired = yield* sessions.issue({ subject: "new-phone" });
+    yield* registerDevice(paired.sessionId, "new");
+    yield* tick;
+    assert.equal(requests.length, 3);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      SessionStore.layer.pipe(
+        Layer.provideMerge(SqlitePersistence.layerMemory),
+        Layer.provideMerge(ServerSecretStore.layer),
+        Layer.provide(
+          Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+            getEnvironmentId: Effect.succeed(EnvironmentId.make("paired-server")),
+          }),
+        ),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-inbox-push-test-" })),
+        Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
 );

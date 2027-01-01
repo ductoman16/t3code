@@ -93,6 +93,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.homeWidgetsDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.homeWidgetsApplyEdits]: AuthOrchestrationOperateScope,
   [WS_METHODS.inboxAnswer]: AuthOrchestrationOperateScope,
+  [WS_METHODS.inboxRegisterDevice]: AuthAccessWriteScope,
   [WS_METHODS.inboxRead]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksRunNow]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksRotateWebhookToken]: AuthOrchestrationOperateScope,

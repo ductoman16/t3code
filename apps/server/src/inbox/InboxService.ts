@@ -147,8 +147,8 @@ const make = Effect.gen(function* () {
               return yield* refuse("Only your own open request can be replaced.");
           }
           const [inserted] =
-            yield* sql<RequestRow>`INSERT INTO inbox_requests (request_id,thread_id,status,created_at,content_json)
-       VALUES(${id},${threadId},'open',${created},${data}) ON CONFLICT DO NOTHING RETURNING *`;
+            yield* sql<RequestRow>`INSERT INTO inbox_requests (request_id,thread_id,status,created_at,content_json,push_after)
+       VALUES(${id},${threadId},'open',${created},${data},${created}) ON CONFLICT DO NOTHING RETURNING *`;
           if (inserted) return inserted;
           const [existing] =
             yield* sql<RequestRow>`SELECT * FROM inbox_requests WHERE thread_id=${threadId} AND content_json=${data} AND status='open'`;

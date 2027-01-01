@@ -20,9 +20,14 @@ const migration0001 = Effect.gen(function* () {
   yield* sql`CREATE UNIQUE INDEX inbox_open ON inbox_requests(thread_id,content_json) WHERE status='open'`;
   yield* sql`CREATE INDEX inbox_pending ON inbox_requests(thread_id) WHERE status='answered' AND delivered_at IS NULL`;
 });
+const migration0002 = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`ALTER TABLE inbox_requests ADD COLUMN push_after TEXT`;
+  yield* sql`CREATE INDEX inbox_push ON inbox_requests(push_after) WHERE status='open' AND read=0 AND push_after IS NOT NULL`;
+});
 const run = Migrator.make({});
 
 export const runInboxMigrations = run({
-  loader: Migrator.fromRecord({ "1_InboxRequests": migration0001 }),
+  loader: Migrator.fromRecord({ "1_InboxRequests": migration0001, "2_InboxPush": migration0002 }),
   table: INBOX_MIGRATIONS_TABLE,
 });

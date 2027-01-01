@@ -494,6 +494,9 @@ const config: ExpoConfig = {
   ],
   extra: {
     appVariant: APP_VARIANT,
+    ...(APP_VARIANT === "development" && repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
+      ? { inboxPushEnvironmentId: repoEnv.T3CODE_INBOX_PUSH_ENVIRONMENT_ID }
+      : {}),
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,
