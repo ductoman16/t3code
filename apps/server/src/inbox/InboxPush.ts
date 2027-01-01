@@ -36,7 +36,7 @@ const isHttpFailure = Schema.is(
 );
 
 const actions = {
-  device: "Check the inbox device secret and phone pairing.",
+  device: "Open the updated app to register the phone’s inbox key and check its pairing.",
   authorize: "Check the Firebase sender key and access to Google authentication.",
   send: "Check FCM access, sender permissions and the registered device token.",
 };
@@ -88,7 +88,7 @@ async function sealTitle(titleKey: string, id: string, title: string) {
   return btoa(String.fromCharCode(...iv, ...new Uint8Array(encrypted)));
 }
 
-const request = (project: string, token: string, id: string, sealedTitle?: string) => ({
+const request = (project: string, token: string, id: string, sealedTitle: string) => ({
   url: `https://fcm.googleapis.com/v1/projects/${project}/messages:send`,
   method: "POST" as const,
   timeout: 10000,
@@ -99,7 +99,7 @@ const request = (project: string, token: string, id: string, sealedTitle?: strin
       data: {
         t3_kind: "inbox",
         request_id: id,
-        ...(sealedTitle ? { sealed_title: sealedTitle } : {}),
+        sealed_title: sealedTitle,
       },
       android: { priority: "HIGH", restricted_package_name: "com.t3tools.t3code.dev" },
     },
@@ -139,7 +139,7 @@ const deliver = Effect.fn("InboxPush.deliver")(function* (client: FirebaseClient
       Effect.andThen(
         Effect.tryPromise({
           try: async (signal) => {
-            const sealed = titleKey ? await sealTitle(titleKey, id, row.title) : undefined;
+            const sealed = await sealTitle(titleKey, id, row.title);
             return client.request({ ...request(project, token, id, sealed), signal });
           },
           catch: failure("send"),

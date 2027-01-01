@@ -278,11 +278,16 @@ it.effect("keeps unread alerts until a paired phone receives them and retries fa
     const sessions = yield* SessionStore.SessionStore;
     const phone = yield* sessions.issue({ subject: "android" });
     const secrets = yield* ServerSecretStore.ServerSecretStore;
-    const requests: unknown[] = [];
+    const key = crypto.getRandomValues(new Uint8Array(32));
+    const titleKey = btoa(String.fromCharCode(...key));
+    const requests: {
+      data: { message: { data: { request_id: string; sealed_title: string } } };
+    }[] = [];
     const push = InboxPush.layerWithClient(() => ({
       getAccessToken: async () => ({ token: "test" }),
       request: async ({ url, method, data }) => {
-        requests.push({ url, method, data });
+        const request = { url, method, data };
+        requests.push(request);
         if (requests.length === 1) throw { response: { status: 503 } };
       },
     })).pipe(
@@ -290,10 +295,14 @@ it.effect("keeps unread alerts until a paired phone receives them and retries fa
       Layer.provide(Layer.succeed(InboxService.InboxService, service)),
     );
     const disabled = Context.get(yield* Layer.build(push), InboxPush.InboxPush);
-    yield* expectRefusal(disabled.registerDevice(phone.sessionId, { token: "unconfigured" }));
+    yield* expectRefusal(
+      disabled.registerDevice(phone.sessionId, { token: "unconfigured", titleKey }),
+    );
     yield* secrets.set("inbox-fcm-account", new TextEncoder().encode("{}"));
     const malformed = Context.get(yield* Layer.build(push), InboxPush.InboxPush);
-    yield* expectRefusal(malformed.registerDevice(phone.sessionId, { token: "malformed" }));
+    yield* expectRefusal(
+      malformed.registerDevice(phone.sessionId, { token: "malformed", titleKey }),
+    );
     yield* secrets.set(
       "inbox-fcm-account",
       new TextEncoder().encode(
@@ -308,43 +317,45 @@ it.effect("keeps unread alerts until a paired phone receives them and retries fa
     const item = yield* service.postRequest(makeRequest());
     yield* tick;
     yield* TestClock.adjust("6 minutes");
+    // An old registration lacks a title key. Leave the request pending until the app registers.
+    yield* secrets.set(
+      "inbox-fcm-device",
+      new TextEncoder().encode(JSON.stringify({ sessionId: phone.sessionId, token: "old" })),
+    );
+    yield* tick;
     assert.deepEqual(requests, []);
-    yield* registerDevice(phone.sessionId, { token: "first" });
-    yield* registerDevice(phone.sessionId, { token: "rotated" });
+    yield* registerDevice(phone.sessionId, { token: "first", titleKey });
+    yield* registerDevice(phone.sessionId, { token: "rotated", titleKey });
     yield* tick;
     yield* tick;
-    const expected = {
+    const expected = (sealed_title: string) => ({
       url: "https://fcm.googleapis.com/v1/projects/inbox-test/messages:send",
       method: "POST",
       data: {
         message: {
           token: "rotated",
-          data: { t3_kind: "inbox", request_id: item.id },
+          data: { t3_kind: "inbox", request_id: item.id, sealed_title },
           android: { priority: "HIGH", restricted_package_name: "com.t3tools.t3code.dev" },
         },
       },
-    };
-    assert.deepEqual(requests, [expected]);
+    });
+    const first = requests[0]!.data.message.data.sealed_title;
+    assert.deepEqual(requests, [expected(first)]);
     yield* TestClock.adjust("1 minute");
     yield* service.postRequest(makeRequest());
     yield* tick;
-    assert.deepEqual(requests, [expected, expected]);
+    const retry = requests[1]!.data.message.data.sealed_title;
+    assert.notEqual(first, retry);
+    assert.deepEqual(requests, [expected(first), expected(retry)]);
     yield* sessions.revoke(phone.sessionId);
     yield* service.postRequest(makeRequest({ content: "revoked" }));
     yield* tick;
     assert.equal(requests.length, 2);
     const paired = yield* sessions.issue({ subject: "new-phone" });
-    const key = crypto.getRandomValues(new Uint8Array(32));
-    yield* registerDevice(paired.sessionId, {
-      token: "new",
-      titleKey: btoa(String.fromCharCode(...key)),
-    });
+    yield* registerDevice(paired.sessionId, { token: "new", titleKey });
     yield* tick;
     assert.equal(requests.length, 3);
-    const { data } = requests[2] as {
-      data: { message: { data: { request_id: string; sealed_title: string } } };
-    };
-    const payload = data.message.data;
+    const payload = requests[2]!.data.message.data;
     assert.deepEqual(Object.keys(payload).sort(), ["request_id", "sealed_title", "t3_kind"]);
     const bytes = Uint8Array.from(atob(payload.sealed_title), (c) => c.charCodeAt(0));
     const opened = yield* Effect.promise(async () => {

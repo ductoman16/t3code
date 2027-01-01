@@ -43,9 +43,7 @@ export const InboxAnswerInput = Schema.Struct({
 });
 export type InboxAnswerInput = typeof InboxAnswerInput.Type;
 export const InboxRegisterDeviceInput = Schema.Struct({
-  titleKey: Schema.optionalKey(
-    Schema.String.check(Schema.isPattern(/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/)),
-  ),
+  titleKey: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/)),
   token: Schema.String.check(
     Schema.isMinLength(1),
     Schema.isMaxLength(4096),

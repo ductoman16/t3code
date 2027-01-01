@@ -75,16 +75,17 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
   fun privateInboxAlertsOnceWithoutRelayOrOngoingActivity() {
     AgentNotifications.clear(context)
     val id = "3af0acd9-39e6-4ffc-ac81-ae2d127f5dd6"
-    AgentNotifications.receiveInbox(context, "$id?redirect=elsewhere")
+    AgentNotifications.receiveInbox(context, "$id?redirect=elsewhere", null)
     assertTrue(manager.activeNotifications.isEmpty())
-    AgentNotifications.receiveInbox(context, id)
+    AgentNotifications.receiveInbox(context, id, null)
     AgentNotifications.clear(context) // Cloud sign-out must preserve private alerts and replay history.
     val alert = manager.activeNotifications.single().notification
-    assertEquals("New inbox request", alert.extras.getString(Notification.EXTRA_TITLE))
+    assertEquals("Inbox", alert.extras.getString(Notification.EXTRA_TITLE))
+    assertEquals("Couldn’t decrypt request title", alert.extras.getString(Notification.EXTRA_TEXT))
     assertEquals("t3code-dev://inbox/$id", shadowOf(alert.contentIntent).savedIntent.dataString)
     assertEquals(0, alert.flags and Notification.FLAG_ONGOING_EVENT)
     manager.cancelAll()
-    AgentNotifications.receiveInbox(context, id)
+    AgentNotifications.receiveInbox(context, id, null)
     assertTrue(manager.activeNotifications.isEmpty())
   }
 
@@ -99,14 +100,14 @@ class AgentNotificationsTest : AgentNotificationsFixture() {
     val sealed = "LgSHGWdDFMN1shKkVCPcaLlOZA5jlpD6UwSPVe9Yr/k4UImHc61Mf1Fh4RvX2WrcJ6xh7gmYRzpQ"
     AgentNotifications.receiveInbox(context, id, sealed)
     val notification = manager.activeNotifications.single().notification
-    assertEquals("Approve the Wren update? 🐦", notification.extras.getString(Notification.EXTRA_TITLE))
+    assertEquals("Approve the Wren update? 🐦", notification.extras.getString(Notification.EXTRA_TEXT))
     assertEquals("t3code-dev://inbox/$id", shadowOf(notification.contentIntent).savedIntent.dataString)
     AgentNotifications.receiveInbox(context, id.dropLast(1) + "7", sealed)
     val summary = manager.activeNotifications.single {
       it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
     }.notification
     val lines = summary.extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)!!.map { it.toString() }
-    assertEquals(setOf("Approve the Wren update? 🐦", "New inbox request"), lines.toSet())
+    assertEquals(setOf("Approve the Wren update? 🐦", "Couldn’t decrypt request title"), lines.toSet())
   }
 
   @Test

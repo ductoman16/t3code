@@ -70,7 +70,7 @@ A personal T3 server can send inbox alerts directly through its own Firebase pro
 1. Register `com.t3tools.t3code.dev` in Firebase and enable the FCM API. Give a dedicated service account only `cloudmessaging.messages.create`.
 2. On the server, save its JSON key as `inbox-fcm-account.bin` in the T3 secrets directory with mode `0600`. Keep this key out of the repository and phone build. Restart T3.
 3. Set `T3CODE_ANDROID_GOOGLE_SERVICES_FILE` to the project's Android client configuration and `T3CODE_INBOX_PUSH_ENVIRONMENT_ID` to the server's environment ID. Set both for prebuild and the development app build, then reinstall the app.
-4. Open the paired environment and allow notifications. The most recently registered phone receives alerts while its session is active. Revoke that session to stop sending to it.
+4. Open the paired environment and allow notifications. After upgrading from untitled alerts, reopen the app to register its title key. Unread requests wait for registration. The most recently registered phone receives alerts while its session is active. Revoke that session to stop sending to it.
 
 ## Desktop passkeys
 
