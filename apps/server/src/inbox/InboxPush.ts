@@ -88,7 +88,19 @@ async function sealTitle(titleKey: string, id: string, title: string) {
   return btoa(String.fromCharCode(...iv, ...new Uint8Array(encrypted)));
 }
 
-const request = (project: string, token: string, id: string, sealedTitle: string) => ({
+interface PushRequest {
+  readonly title: string;
+  readonly notification_id: string | null;
+  readonly revision: number;
+}
+interface InboxMessage {
+  readonly t3_kind: "inbox";
+  readonly request_id: string;
+  readonly sealed_title: string;
+  readonly notification_id?: string;
+  readonly revision?: string;
+}
+const request = (project: string, token: string, data: InboxMessage) => ({
   url: `https://fcm.googleapis.com/v1/projects/${project}/messages:send`,
   method: "POST" as const,
   timeout: 10000,
@@ -96,11 +108,7 @@ const request = (project: string, token: string, id: string, sealedTitle: string
   data: {
     message: {
       token,
-      data: {
-        t3_kind: "inbox",
-        request_id: id,
-        sealed_title: sealedTitle,
-      },
+      data,
       android: { priority: "HIGH", restricted_package_name: "com.t3tools.t3code.dev" },
     },
   },
@@ -124,10 +132,8 @@ const deliver = Effect.fn("InboxPush.deliver")(function* (client: FirebaseClient
     const device = yield* activeDevice;
     if (Option.isNone(device)) return;
     // Recheck after earlier network calls. A crash leaves a retry, never a lost claim.
-    const [row] = yield* sql<{
-      readonly title: string;
-    }>`UPDATE inbox_requests SET push_after=${retry}
-      WHERE request_id=${id} AND status='open' AND read=0 AND push_after <= ${at} RETURNING json_extract(content_json, '$.title') AS title`;
+    const [row] = yield* sql<PushRequest>`UPDATE inbox_requests SET push_after=${retry}
+      WHERE request_id=${id} AND status='open' AND read=0 AND push_after <= ${at} RETURNING notification_id,revision,json_extract(content_json, '$.title') AS title`;
     if (!row) continue;
     const { token, titleKey } = device.value;
     yield* Effect.tryPromise({
@@ -139,8 +145,15 @@ const deliver = Effect.fn("InboxPush.deliver")(function* (client: FirebaseClient
       Effect.andThen(
         Effect.tryPromise({
           try: async (signal) => {
-            const sealed = await sealTitle(titleKey, id, row.title);
-            return client.request({ ...request(project, token, id, sealed), signal });
+            const data: InboxMessage = {
+              t3_kind: "inbox",
+              request_id: id,
+              sealed_title: await sealTitle(titleKey, id, row.title),
+              ...(row.notification_id
+                ? { notification_id: row.notification_id, revision: String(row.revision) }
+                : {}),
+            };
+            return client.request({ ...request(project, token, data), signal });
           },
           catch: failure("send"),
         }),

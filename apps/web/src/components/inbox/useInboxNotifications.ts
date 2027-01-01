@@ -1,5 +1,5 @@
 import { inboxArrivals, type InboxItem } from "@t3tools/client-runtime/inbox";
-import { useEffect, useEffectEvent, useContext } from "react";
+import { useEffect, useEffectEvent, useContext, useRef } from "react";
 import { useGT } from "gt-react";
 import { getClientSettings } from "../../hooks/useSettings";
 import {
@@ -14,25 +14,34 @@ import { RegistryContext } from "@effect/atom-react";
 export function useInboxNotifications(onOpen: (item: InboxItem) => void) {
   const registry = useContext(RegistryContext);
   const gt = useGT();
-  const notify = useEffectEvent((item: InboxItem) => {
+  const desktop = useRef(new Map<string, Notification>());
+  const notify = useEffectEvent((item: InboxItem, update: boolean) => {
     const settings = getClientSettings();
-    if (hasNotificationSound(settings.notificationMode)) {
+    const key = item.notificationId ?? item.id;
+    const previous = desktop.current.get(key);
+    if (!update && hasNotificationSound(settings.notificationMode)) {
       void playNotificationSound("input", () =>
         hasNotificationSound(getClientSettings().notificationMode),
       );
     }
     if (
-      !document.hasFocus() &&
+      (update ? previous : !document.hasFocus()) &&
       hasDesktopNotifications(settings.notificationMode) &&
       typeof Notification !== "undefined" &&
       Notification.permission === "granted"
     ) {
       try {
+        // Desktop hosts may ignore the browser's replacement tag.
+        if (window.desktopBridge) previous?.close();
         const notification = new Notification(item.title, {
           body: item.threadTitle,
-          tag: item.id,
+          tag: key,
           silent: true,
         });
+        desktop.current.set(key, notification);
+        notification.onclose = () => {
+          if (desktop.current.get(key) === notification) desktop.current.delete(key);
+        };
         notification.onclick = () => {
           window.focus();
           void window.desktopBridge?.revealWindow().catch(() => undefined);
@@ -45,7 +54,8 @@ export function useInboxNotifications(onOpen: (item: InboxItem) => void) {
       }
     }
     if (settings.inAppNotificationsEnabled) {
-      const id = toastManager.add({
+      const id = `inbox:${key}`;
+      const toast = {
         title: item.title,
         description: item.threadTitle,
         actionProps: {
@@ -55,7 +65,10 @@ export function useInboxNotifications(onOpen: (item: InboxItem) => void) {
             onOpen(item);
           },
         },
-      });
+      };
+      // Updating a missing toast is a no-op, so edits never revive dismissed requests.
+      if (update) toastManager.update(id, toast);
+      else toastManager.add({ id, ...toast });
     }
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to new requests while the workspace is mounted
@@ -64,7 +77,7 @@ export function useInboxNotifications(onOpen: (item: InboxItem) => void) {
     return registry.subscribe(
       inboxAtom,
       (snapshot) => {
-        for (const item of added(snapshot)) notify(item);
+        for (const { item, update } of added(snapshot)) notify(item, update);
       },
       { immediate: true },
     );

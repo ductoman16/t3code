@@ -163,6 +163,7 @@ it.effect("keeps its migrations in its own ledger", () =>
     assert.deepEqual(yield* sql`SELECT migration_id, name FROM inbox_migrations`, [
       { migration_id: 1, name: "InboxRequests" },
       { migration_id: 2, name: "InboxPush" },
+      { migration_id: 3, name: "InboxRevisions" },
     ]);
   }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
@@ -281,7 +282,16 @@ it.effect("keeps unread alerts until a paired phone receives them and retries fa
     const key = crypto.getRandomValues(new Uint8Array(32));
     const titleKey = btoa(String.fromCharCode(...key));
     const requests: {
-      data: { message: { data: { request_id: string; sealed_title: string } } };
+      data: {
+        message: {
+          data: {
+            request_id: string;
+            sealed_title: string;
+            notification_id?: string;
+            revision?: string;
+          };
+        };
+      };
     }[] = [];
     const push = InboxPush.layerWithClient(() => ({
       getAccessToken: async () => ({ token: "test" }),
@@ -371,6 +381,29 @@ it.effect("keeps unread alerts until a paired phone receives them and retries fa
       );
     });
     assert.equal(new TextDecoder().decode(opened), makeRequest().title);
+    const edit = yield* service.postRequest({
+      ...makeRequest({ title: "Revised" }),
+      replaces: item.id,
+    });
+    yield* tick;
+    const last = yield* service.postRequest({
+      ...makeRequest({ title: "Final" }),
+      replaces: edit.id,
+    });
+    yield* tick;
+    assert.deepEqual(
+      requests.slice(3).map(({ data }) => {
+        const { request_id, notification_id, revision } = data.message.data;
+        return [request_id, notification_id, revision];
+      }),
+      [
+        [edit.id, item.id, "1"],
+        [last.id, item.id, "2"],
+      ],
+    );
+    const snapshot = yield* service.list();
+    assert.equal(snapshot.requests.find((r) => r.id === last.id)?.notificationId, item.id);
+    yield* expectRefusal(service.answerRequest({ id: edit.id, answer: "stale" }));
   }).pipe(
     Effect.scoped,
     Effect.provide(

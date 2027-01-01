@@ -81,8 +81,20 @@ it("alerts once for a new request, never on connection, replay, or read", () => 
   const both = [...loaded, other.environmentId];
   const fresh = { ...item, id: InboxRequestId.make("new") };
   const items = [item, other, fresh];
-  expect(diff({ loaded: both, items })).toEqual([fresh]);
+  expect(diff({ loaded: both, items })).toEqual([{ item: fresh, update: false }]);
   expect(diff({ loaded: both, items })).toEqual([]);
   expect(diff({ loaded: [], items: [] })).toEqual([]);
   expect(diff({ loaded: both, items: items.map((i) => ({ ...i, read: true })) })).toEqual([]);
+  const edit = { ...fresh, id: InboxRequestId.make("edit"), notificationId: fresh.id };
+  const missed = {
+    ...fresh,
+    id: InboxRequestId.make("first-seen"),
+    notificationId: InboxRequestId.make("missed"),
+  };
+  expect(diff({ loaded, items: [edit, missed] })).toEqual([
+    { item: edit, update: true },
+    { item: missed, update: false },
+  ]);
+  const next = { ...missed, id: InboxRequestId.make("next") };
+  expect(diff({ loaded, items: [edit, next] })).toEqual([{ item: next, update: true }]);
 });

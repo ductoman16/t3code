@@ -87,16 +87,19 @@ export function inboxView(
 
 // A newly connected environment sends its backlog first. Only later arrivals are notifications.
 export function inboxArrivals() {
-  const seen = new Map<EnvironmentId, Set<string>>();
+  const seen = new Map<EnvironmentId, Map<string, string>>();
   return (snapshot: { loaded: readonly EnvironmentId[]; items: readonly InboxItem[] }) => {
-    const arrivals: InboxItem[] = [];
+    const arrivals: { item: InboxItem; update: boolean }[] = [];
     for (const env of snapshot.loaded) {
       const previous = seen.get(env);
-      const current = new Set<string>();
+      const current = new Map<string, string>();
       for (const item of snapshot.items) {
         if (item.environmentId !== env || item.status !== "open") continue;
-        current.add(item.id);
-        if (previous && !previous.has(item.id) && !item.read) arrivals.push(item);
+        const key = item.notificationId ?? item.id;
+        current.set(key, item.id);
+        if (!previous || previous.get(key) === item.id || item.read) continue;
+        // An edit may be the first version delivered after a disconnect.
+        arrivals.push({ item, update: previous.has(key) });
       }
       seen.set(env, current);
     }
