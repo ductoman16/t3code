@@ -28,8 +28,8 @@ export function useInboxNotifications(onOpen: (item: InboxItem) => void) {
       Notification.permission === "granted"
     ) {
       try {
-        const notification = new Notification(item.threadTitle, {
-          body: item.title,
+        const notification = new Notification(item.title, {
+          body: item.threadTitle,
           tag: item.id,
           silent: true,
         });

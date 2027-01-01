@@ -80,7 +80,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
             <IconButton
               accessibilityLabel={gt`Inbox`}
               icon="tray"
-              variant={inbox.unread ? "tonal" : "standard"}
+              variant={inbox.openCount ? "tonal" : "standard"}
               tintColorClassName="accent-header-foreground"
               onPress={inbox.open}
             />

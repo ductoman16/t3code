@@ -2,6 +2,7 @@ import { inboxPushTarget, inboxTokenListener } from "./inboxToken";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
+import { inboxTitleKey } from "../agent-awareness/androidNotifications";
 import { requestAgentNotificationPermission } from "../agent-awareness/notificationPermissions";
 import { environmentPresentations } from "../../state/presentation";
 import Constants from "expo-constants";
@@ -27,22 +28,26 @@ function Register({ environmentId }: { environmentId: EnvironmentId }) {
   );
   const allowed = useAtomValue(serverEnvironment.inboxRegisterDevice.permissionAtom(environmentId));
   const register = useAtomCommand(serverEnvironment.inboxRegisterDevice);
-  const publish = useEffectEvent((token: string) => register({ environmentId, input: { token } }));
+  const publish = useEffectEvent((token: string, titleKey: string) =>
+    register({ environmentId, input: { token, titleKey } }),
+  );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the Android token on pairing and FCM rotation
   useEffect(() => {
     if (!connected || !enabled || !allowed || !session) return;
     let disposed = false;
-    const registerToken = inboxTokenListener(
-      async (token) => (await publish(token))._tag === "Success",
-    );
-    const onToken = (token: Notifications.DevicePushToken) => {
-      if (!disposed && token.type === "android") void registerToken(token.data);
-    };
     let subscription: ReturnType<typeof Notifications.addPushTokenListener> | undefined;
     void Effect.runPromise(requestAgentNotificationPermission)
       .then(async (permission) => {
         if (disposed || permission.type !== "granted") return;
+        const titleKey = await inboxTitleKey();
+        if (disposed) return;
+        const registerToken = inboxTokenListener(
+          async (token) => (await publish(token, titleKey))._tag === "Success",
+        );
+        const onToken = (token: Notifications.DevicePushToken) => {
+          if (!disposed && token.type === "android") void registerToken(token.data);
+        };
         subscription = Notifications.addPushTokenListener(onToken);
         const token = await Notifications.getDevicePushTokenAsync();
         if (!disposed && token.type === "android") await registerToken(token.data, true);
@@ -50,7 +55,7 @@ function Register({ environmentId }: { environmentId: EnvironmentId }) {
       .catch(() => {
         if (!disposed)
           console.warn(
-            "Could not get the inbox push token. Check Firebase and Google Play services.",
+            "Could not register inbox alerts. Check the app version, Firebase and Google Play services.",
           );
       });
     return () => {

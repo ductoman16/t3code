@@ -7,7 +7,7 @@ export function useInboxButton() {
   const data = useAtomValue(inboxAtom);
   return {
     available: data.connected.length > 0,
-    unread: data.unread,
+    openCount: data.openCount,
     open: () => navigation.dispatch(StackActions.push("Inbox")),
   };
 }

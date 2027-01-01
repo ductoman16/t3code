@@ -1,5 +1,5 @@
 import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
-import { InboxError } from "@t3tools/contracts/inbox";
+import { InboxError, InboxRegisterDeviceInput } from "@t3tools/contracts/inbox";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -20,14 +20,14 @@ export class InboxPush extends Context.Service<
   {
     readonly registerDevice: (
       sessionId: AuthSessionId,
-      token: string,
+      device: InboxRegisterDeviceInput,
     ) => Effect.Effect<void, InboxError>;
   }
 >()("t3/inbox/InboxPush") {}
 
 const deviceKey = "inbox-fcm-device";
 const Device = Schema.fromJsonString(
-  Schema.Struct({ token: Schema.String, sessionId: AuthSessionId }),
+  Schema.Struct({ ...InboxRegisterDeviceInput.fields, sessionId: AuthSessionId }),
 );
 const encodeDevice = Schema.encodeEffect(Device);
 const decodeDevice = Schema.decodeEffect(Device);
@@ -36,7 +36,7 @@ const isHttpFailure = Schema.is(
 );
 
 const actions = {
-  device: "Check the inbox device secret and phone pairing.",
+  device: "Open the updated app to register the phone’s inbox key and check its pairing.",
   authorize: "Check the Firebase sender key and access to Google authentication.",
   send: "Check FCM access, sender permissions and the registered device token.",
 };
@@ -54,19 +54,41 @@ const report = (error: PushFailure) =>
     status: error.status,
   });
 
-const activeDeviceToken = Effect.gen(function* () {
+const activeDevice = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore;
   const stored = yield* secrets.get(deviceKey);
-  if (Option.isNone(stored)) return Option.none<string>();
+  if (Option.isNone(stored)) return Option.none<InboxRegisterDeviceInput>();
   const device = yield* decodeDevice(new TextDecoder().decode(stored.value));
   const sessions = yield* SessionStore;
   return yield* sessions.verifyActive(device.sessionId).pipe(
-    Effect.as(Option.some(device.token)),
-    Effect.catchIf(isSessionCredentialInvalidError, () => Effect.succeed(Option.none<string>())),
+    Effect.as(Option.some(device)),
+    Effect.catchIf(isSessionCredentialInvalidError, () =>
+      Effect.succeed(Option.none<InboxRegisterDeviceInput>()),
+    ),
   );
 }).pipe(Effect.mapError(failure("device")));
 
-const request = (project: string, token: string, id: string) => ({
+// FCM gets a random request ID and a sealed title. Bind the title to its tap destination.
+async function sealTitle(titleKey: string, id: string, title: string) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    Uint8Array.from(atob(titleKey), (c) => c.charCodeAt(0)),
+    "AES-GCM",
+    false,
+    ["encrypt"],
+  );
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encoder = new TextEncoder();
+  const text = Array.from(title).slice(0, 512).join("");
+  const encrypted = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: encoder.encode(id) },
+    key,
+    encoder.encode(text),
+  );
+  return btoa(String.fromCharCode(...iv, ...new Uint8Array(encrypted)));
+}
+
+const request = (project: string, token: string, id: string, sealedTitle: string) => ({
   url: `https://fcm.googleapis.com/v1/projects/${project}/messages:send`,
   method: "POST" as const,
   timeout: 10000,
@@ -74,7 +96,11 @@ const request = (project: string, token: string, id: string) => ({
   data: {
     message: {
       token,
-      data: { t3_kind: "inbox", request_id: id },
+      data: {
+        t3_kind: "inbox",
+        request_id: id,
+        sealed_title: sealedTitle,
+      },
       android: { priority: "HIGH", restricted_package_name: "com.t3tools.t3code.dev" },
     },
   },
@@ -95,12 +121,15 @@ const deliver = Effect.fn("InboxPush.deliver")(function* (client: FirebaseClient
     NodeSqliteClient.readOnly,
   );
   for (const { request_id: id } of due) {
-    const token = yield* activeDeviceToken;
-    if (Option.isNone(token)) return;
+    const device = yield* activeDevice;
+    if (Option.isNone(device)) return;
     // Recheck after earlier network calls. A crash leaves a retry, never a lost claim.
-    const rows = yield* sql`UPDATE inbox_requests SET push_after=${retry}
-      WHERE request_id=${id} AND status='open' AND read=0 AND push_after <= ${at} RETURNING request_id`;
-    if (!rows.length) continue;
+    const [row] = yield* sql<{
+      readonly title: string;
+    }>`UPDATE inbox_requests SET push_after=${retry}
+      WHERE request_id=${id} AND status='open' AND read=0 AND push_after <= ${at} RETURNING json_extract(content_json, '$.title') AS title`;
+    if (!row) continue;
+    const { token, titleKey } = device.value;
     yield* Effect.tryPromise({
       try: () => client.getAccessToken(),
       catch: failure("authorize"),
@@ -109,7 +138,10 @@ const deliver = Effect.fn("InboxPush.deliver")(function* (client: FirebaseClient
       Effect.catchTags({ TimeoutError: (e) => Effect.fail(failure("authorize")(e)) }),
       Effect.andThen(
         Effect.tryPromise({
-          try: (signal) => client.request({ ...request(project, token.value, id), signal }),
+          try: async (signal) => {
+            const sealed = await sealTitle(titleKey, id, row.title);
+            return client.request({ ...request(project, token, id, sealed), signal });
+          },
           catch: failure("send"),
         }),
       ),
@@ -140,14 +172,14 @@ export const layerWithClient = (createClient: (account: InboxAccount) => Firebas
       }
       const registerDevice = Effect.fn("InboxPush.registerDevice")(function* (
         sessionId: AuthSessionId,
-        token: string,
+        device: InboxRegisterDeviceInput,
       ) {
         if (Option.isNone(account))
           return yield* new InboxError({
             reason: "refused",
             message: "Inbox push is not configured on this server.",
           });
-        yield* encodeDevice({ sessionId, token }).pipe(
+        yield* encodeDevice({ sessionId, ...device }).pipe(
           Effect.flatMap((encoded) => secrets.set(deviceKey, new TextEncoder().encode(encoded))),
           Effect.mapError(failure("device")),
           Effect.tapError(report),

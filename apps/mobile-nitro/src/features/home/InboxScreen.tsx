@@ -27,7 +27,7 @@ export function InboxButton() {
   if (!data.connected.length) return null;
   return (
     <Button
-      label={m(msg`Inbox (${{ count: data.unread }})`)}
+      label={m(msg`Inbox (${{ count: data.openCount }})`)}
       tone="text"
       onPress={() => selectSplitDetail<DetailRoutes, "Inbox">(nav, role, "Inbox", undefined)}
     />

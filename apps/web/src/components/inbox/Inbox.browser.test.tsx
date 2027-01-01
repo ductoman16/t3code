@@ -57,7 +57,7 @@ it("shows the list alongside the request on desktop and restores it on mobile ba
             title: "Review notes",
           },
         ],
-        unread: 0,
+        openCount: 2,
       }),
       Atom.initialValue(session, AsyncResult.success(connectedSession)),
     ],
@@ -77,7 +77,7 @@ it("shows the list alongside the request on desktop and restores it on mobile ba
       <Inbox currentThread={null} onDiscuss={discuss} />
     </RegistryContext>,
   );
-  await screen.getByRole("button", { name: /Inbox/ }).click();
+  await screen.getByRole("button", { name: /Inbox\s*2/ }).click();
   await expect.element(page.getByText("build", { exact: true })).toBeVisible();
   await expect.element(page.getByRole("button", { name: /Wait.*Recommended/ })).toBeVisible();
   await expect.element(page.getByRole("button", { name: /Review notes/ })).toBeVisible();
@@ -86,7 +86,7 @@ it("shows the list alongside the request on desktop and restores it on mobile ba
   await page.getByRole("option", { name: "Wren" }).click();
   const pending = registry.get(inboxAtom);
   const others = pending.items.filter((i) => i.threadId !== item.threadId);
-  registry.ensureNode(inboxAtom).setInitialValue({ ...pending, items: others });
+  registry.ensureNode(inboxAtom).setInitialValue({ ...pending, items: others, openCount: 1 });
   await expect.element(page.getByText("You’re caught up")).toBeVisible();
   await expect.element(filter).toHaveTextContent("Wren");
   await page.getByRole("button", { name: "Answered" }).click();

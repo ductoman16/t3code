@@ -17,13 +17,21 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.google.firebase.messaging.RemoteMessage
 import expo.modules.notifications.service.ExpoFirebaseMessagingService
+import android.util.Base64
+import android.util.Log
+import java.io.File
+import java.security.GeneralSecurityException
 import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 class AgentMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
     if (remoteMessage.data["t3_kind"] == "inbox") {
       if (packageName == "com.t3tools.t3code.dev") {
-        AgentNotifications.receiveInbox(this, remoteMessage.data["request_id"])
+        AgentNotifications.receiveInbox(this, remoteMessage.data["request_id"], remoteMessage.data["sealed_title"])
       }
     } else if (remoteMessage.data["t3_kind"] == "agent_activity") {
       AgentNotifications.receive(this, remoteMessage.data)
@@ -126,8 +134,42 @@ object AgentNotifications {
 
   private val INBOX_PATH = Regex("/inbox/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", RegexOption.IGNORE_CASE)
 
+  // This installation shares its title key only with the pinned server, never with FCM.
+  private fun keyFile(context: Context) = File(context.noBackupFilesDir, "inbox-title-key")
+
   @Synchronized
-  fun receiveInbox(context: Context, id: String?) {
+  fun inboxTitleKey(context: Context): String {
+    val file = keyFile(context)
+    if (!file.exists() || file.length() != 32L) {
+      file.writeBytes(ByteArray(32).also { SecureRandom().nextBytes(it) })
+    }
+    return Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+  }
+
+  private fun openTitle(context: Context, id: String, encoded: String?): String {
+    fun failed(reason: String): String {
+      Log.w(INBOX_TAG, "Could not decrypt inbox title ($reason)")
+      return "Couldn’t decrypt request title"
+    }
+    return try {
+      val bytes = Base64.decode(requireNotNull(encoded), Base64.NO_WRAP)
+      require(bytes.size >= 28)
+      val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+      cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyFile(context).readBytes(), "AES"), GCMParameterSpec(128, bytes, 0, 12))
+      cipher.updateAAD(id.toByteArray())
+      String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8)
+    } catch (error: GeneralSecurityException) {
+      failed(error.javaClass.simpleName)
+    } catch (error: IllegalArgumentException) {
+      failed(error.javaClass.simpleName)
+    } catch (error: java.io.IOException) {
+      failed(error.javaClass.simpleName)
+    }
+  }
+
+  @Synchronized
+  fun receiveInbox(context: Context, id: String?, sealedTitle: String?) {
+    if (id == null) return
     val path = "/inbox/$id"
     if (!INBOX_PATH.matches(path)) return
     if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
@@ -137,8 +179,8 @@ object AgentNotifications {
       mapOf(
         "alert_id" to "inbox:$id",
         "alert_path" to path,
-        "alert_title" to "New inbox request",
-        "alert_body" to "Tap to review in T3 Code."
+        "alert_title" to "Inbox",
+        "alert_body" to openTitle(context, id, sealedTitle)
       ),
       alertTag = INBOX_TAG
     )
