@@ -75,7 +75,8 @@ it("keeps Answered on the list after a pending request is answered elsewhere", (
   expect(inboxView([item], null, false, detail).current).toBeUndefined();
 });
 it("alerts once for a new request, never on connection, replay, or read", () => {
-  const diff = inboxArrivals();
+  const cleared: string[] = [];
+  const diff = inboxArrivals((key) => cleared.push(key));
   const loaded = [item.environmentId];
   expect(diff({ loaded, items: [item] })).toEqual([]);
   const both = [...loaded, other.environmentId];
@@ -85,6 +86,7 @@ it("alerts once for a new request, never on connection, replay, or read", () => 
   expect(diff({ loaded: both, items })).toEqual([]);
   expect(diff({ loaded: [], items: [] })).toEqual([]);
   expect(diff({ loaded: both, items: items.map((i) => ({ ...i, read: true })) })).toEqual([]);
+  expect(cleared).toEqual([]);
   const edit = { ...fresh, id: InboxRequestId.make("edit"), notificationId: fresh.id };
   const missed = {
     ...fresh,
@@ -97,4 +99,7 @@ it("alerts once for a new request, never on connection, replay, or read", () => 
   ]);
   const next = { ...missed, id: InboxRequestId.make("next") };
   expect(diff({ loaded, items: [edit, next] })).toEqual([{ item: next, update: true }]);
+  expect(cleared).toEqual([item.id]);
+  expect(diff({ loaded, items: [next] })).toEqual([]);
+  expect(cleared).toEqual([item.id, fresh.id]);
 });

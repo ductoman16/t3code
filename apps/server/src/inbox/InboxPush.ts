@@ -100,7 +100,28 @@ interface InboxMessage {
   readonly notification_id?: string;
   readonly revision?: string;
 }
-const request = (project: string, token: string, data: InboxMessage) => ({
+interface InboxClear {
+  readonly t3_kind: "inbox";
+  readonly notification_id: string;
+  readonly cleared: "true";
+}
+async function message(
+  id: string,
+  row: PushRequest | "clear",
+  titleKey: string,
+): Promise<InboxMessage | InboxClear> {
+  if (row === "clear") return { t3_kind: "inbox", notification_id: id, cleared: "true" };
+  return {
+    t3_kind: "inbox",
+    request_id: id,
+    sealed_title: await sealTitle(titleKey, id, row.title),
+    ...(row.notification_id
+      ? { notification_id: row.notification_id, revision: String(row.revision) }
+      : {}),
+  };
+}
+
+const request = (project: string, token: string, data: InboxMessage | InboxClear) => ({
   url: `https://fcm.googleapis.com/v1/projects/${project}/messages:send`,
   method: "POST" as const,
   timeout: 10000,
@@ -109,7 +130,10 @@ const request = (project: string, token: string, data: InboxMessage) => ({
     message: {
       token,
       data,
-      android: { priority: "HIGH", restricted_package_name: "com.t3tools.t3code.dev" },
+      android: {
+        priority: "cleared" in data ? "NORMAL" : "HIGH",
+        restricted_package_name: "com.t3tools.t3code.dev",
+      },
     },
   },
 });
@@ -119,21 +143,57 @@ interface FirebaseClient {
   request(options: ReturnType<typeof request> & { signal: AbortSignal }): Promise<unknown>;
 }
 
+// Record a possible delivery before the network call, even if the response gets lost.
+const claim = Effect.fnUntraced(function* ({
+  id,
+  clear,
+  at,
+  retry,
+}: {
+  id: string;
+  clear: number;
+  at: string;
+  retry: string;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  if (clear) {
+    const [claimed] = yield* sql`UPDATE inbox_notifications SET retry_after=${retry}
+      WHERE notification_id=${id} AND retry_after <= ${at} RETURNING notification_id`;
+    return claimed ? ("clear" as const) : undefined;
+  }
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const [alert] = yield* sql<PushRequest>`UPDATE inbox_requests SET push_after=${retry}
+      WHERE request_id=${id} AND status='open' AND read=0 AND push_after <= ${at}
+      RETURNING notification_id,revision,json_extract(content_json, '$.title') AS title`;
+      if (alert) {
+        yield* sql`INSERT OR IGNORE INTO inbox_notifications(notification_id)
+        VALUES (${alert.notification_id ?? id})`;
+      }
+      return alert;
+    }),
+  );
+});
+
 const deliver = Effect.fn("InboxPush.deliver")(function* (client: FirebaseClient, project: string) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* DateTime.now;
   const at = DateTime.formatIso(now);
   const retry = DateTime.formatIso(DateTime.add(now, { minutes: 1 }));
-  const due = yield* sql<{ readonly request_id: string }>`SELECT request_id FROM inbox_requests
-    WHERE status='open' AND read=0 AND push_after <= ${at} ORDER BY push_after`.pipe(
-    NodeSqliteClient.readOnly,
-  );
-  for (const { request_id: id } of due) {
+  // A read or replaced request still has an open row under the same notification ID.
+  const due = yield* sql<{ id: string; clear: number }>`
+    SELECT request_id AS id, 0 AS clear, push_after AS due FROM inbox_requests
+    WHERE status='open' AND read=0 AND push_after <= ${at}
+    UNION ALL
+    SELECT notification_id AS id, 1 AS clear, retry_after AS due FROM inbox_notifications n
+    WHERE retry_after <= ${at} AND NOT EXISTS (
+      SELECT 1 FROM inbox_requests r
+      WHERE r.status='open' AND COALESCE(r.notification_id,r.request_id)=n.notification_id
+    ) ORDER BY due`.pipe(NodeSqliteClient.readOnly);
+  for (const { id, clear } of due) {
     const device = yield* activeDevice;
     if (Option.isNone(device)) return;
-    // Recheck after earlier network calls. A crash leaves a retry, never a lost claim.
-    const [row] = yield* sql<PushRequest>`UPDATE inbox_requests SET push_after=${retry}
-      WHERE request_id=${id} AND status='open' AND read=0 AND push_after <= ${at} RETURNING notification_id,revision,json_extract(content_json, '$.title') AS title`;
+    const row = yield* claim({ id, clear, at, retry });
     if (!row) continue;
     const { token, titleKey } = device.value;
     yield* Effect.tryPromise({
@@ -145,14 +205,7 @@ const deliver = Effect.fn("InboxPush.deliver")(function* (client: FirebaseClient
       Effect.andThen(
         Effect.tryPromise({
           try: async (signal) => {
-            const data: InboxMessage = {
-              t3_kind: "inbox",
-              request_id: id,
-              sealed_title: await sealTitle(titleKey, id, row.title),
-              ...(row.notification_id
-                ? { notification_id: row.notification_id, revision: String(row.revision) }
-                : {}),
-            };
+            const data = await message(id, row, titleKey);
             return client.request({ ...request(project, token, data), signal });
           },
           catch: failure("send"),
@@ -160,7 +213,10 @@ const deliver = Effect.fn("InboxPush.deliver")(function* (client: FirebaseClient
       ),
       Effect.matchEffect({
         onSuccess: () =>
-          sql`UPDATE inbox_requests SET push_after=NULL WHERE request_id=${id}`.pipe(Effect.asVoid),
+          (row === "clear"
+            ? sql`DELETE FROM inbox_notifications WHERE notification_id=${id}`
+            : sql`UPDATE inbox_requests SET push_after=NULL WHERE request_id=${id}`
+          ).pipe(Effect.asVoid),
         onFailure: report,
       }),
     );

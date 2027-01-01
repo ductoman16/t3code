@@ -73,7 +73,11 @@ export function useInboxNotifications(onOpen: (item: InboxItem) => void) {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to new requests while the workspace is mounted
   useEffect(() => {
-    const added = inboxArrivals();
+    const added = inboxArrivals((key) => {
+      desktop.current.get(key)?.close();
+      desktop.current.delete(key);
+      toastManager.close(`inbox:${key}`);
+    });
     return registry.subscribe(
       inboxAtom,
       (snapshot) => {

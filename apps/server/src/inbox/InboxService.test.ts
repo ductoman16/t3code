@@ -164,6 +164,7 @@ it.effect("keeps its migrations in its own ledger", () =>
       { migration_id: 1, name: "InboxRequests" },
       { migration_id: 2, name: "InboxPush" },
       { migration_id: 3, name: "InboxRevisions" },
+      { migration_id: 4, name: "InboxNotifications" },
     ]);
   }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
@@ -281,6 +282,7 @@ it.effect("keeps unread alerts until a paired phone receives them and retries fa
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const key = crypto.getRandomValues(new Uint8Array(32));
     const titleKey = btoa(String.fromCharCode(...key));
+    const clears: unknown[] = [];
     const requests: {
       data: {
         message: {
@@ -296,7 +298,13 @@ it.effect("keeps unread alerts until a paired phone receives them and retries fa
     const push = InboxPush.layerWithClient(() => ({
       getAccessToken: async () => ({ token: "test" }),
       request: async ({ url, method, data }) => {
-        const request = { url, method, data };
+        const message = data.message.data;
+        if ("cleared" in message) {
+          clears.push(message);
+          if (clears.length === 1) throw { response: { status: 503 } };
+          return;
+        }
+        const request = { url, method, data: { message: { ...data.message, data: message } } };
         requests.push(request);
         if (requests.length === 1) throw { response: { status: 503 } };
       },
@@ -404,6 +412,33 @@ it.effect("keeps unread alerts until a paired phone receives them and retries fa
     const snapshot = yield* service.list();
     assert.equal(snapshot.requests.find((r) => r.id === last.id)?.notificationId, item.id);
     yield* expectRefusal(service.answerRequest({ id: edit.id, answer: "stale" }));
+    yield* service.markRead(last.id);
+    yield* tick;
+    assert.deepEqual(clears, []);
+    const clear = (notification_id: string) => ({
+      t3_kind: "inbox",
+      cleared: "true",
+      notification_id,
+    });
+    yield* service.answerRequest({ id: last.id, answer: "approved" });
+    yield* tick;
+    yield* tick;
+    assert.deepEqual(clears, [clear(item.id)]);
+    yield* TestClock.adjust("1 minute");
+    yield* tick;
+    const pending = yield* service.postRequest(makeRequest({ content: "pending" }));
+    yield* tick;
+    yield* service.withdrawRequest({ id: pending.id, threadId });
+    yield* tick;
+    yield* service.deleteForThread(threadId);
+    yield* tick;
+    yield* tick;
+    assert.deepEqual(clears, [
+      clear(item.id),
+      clear(item.id),
+      clear(pending.id),
+      clear(payload.request_id),
+    ]);
   }).pipe(
     Effect.scoped,
     Effect.provide(

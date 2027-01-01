@@ -86,7 +86,7 @@ export function inboxView(
 }
 
 // A newly connected environment sends its backlog first. Only later arrivals are notifications.
-export function inboxArrivals() {
+export function inboxArrivals(onClear: (key: string) => void) {
   const seen = new Map<EnvironmentId, Map<string, string>>();
   return (snapshot: { loaded: readonly EnvironmentId[]; items: readonly InboxItem[] }) => {
     const arrivals: { item: InboxItem; update: boolean }[] = [];
@@ -100,6 +100,10 @@ export function inboxArrivals() {
         if (!previous || previous.get(key) === item.id || item.read) continue;
         // An edit may be the first version delivered after a disconnect.
         arrivals.push({ item, update: previous.has(key) });
+      }
+      // Only a loaded environment can confirm a request has left the inbox.
+      if (previous) {
+        for (const key of previous.keys()) if (!current.has(key)) onClear(key);
       }
       seen.set(env, current);
     }

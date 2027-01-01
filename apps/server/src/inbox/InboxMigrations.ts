@@ -34,6 +34,20 @@ const migration0003 = Effect.gen(function* () {
       (notification_id IS NOT NULL AND revision > 0)
     ))`;
 });
+const migration0004 = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  // Keep just the IDs of alerts the phone may have received, even after a thread is deleted.
+  yield* sql`CREATE TABLE inbox_notifications (
+    notification_id TEXT PRIMARY KEY NOT NULL,
+    retry_after TEXT NOT NULL DEFAULT ''
+  )`;
+  yield* sql`CREATE INDEX inbox_open_notification ON inbox_requests(COALESCE(notification_id,request_id))
+    WHERE status='open'`;
+  // Include earlier revisions whose alert may still be showing at upgrade.
+  yield* sql`INSERT INTO inbox_notifications(notification_id)
+    SELECT COALESCE(notification_id,request_id) FROM inbox_requests
+    WHERE status='open' AND (push_after IS NOT created_at OR notification_id IS NOT NULL)`;
+});
 const run = Migrator.make({});
 
 export const runInboxMigrations = run({
@@ -41,6 +55,7 @@ export const runInboxMigrations = run({
     "1_InboxRequests": migration0001,
     "2_InboxPush": migration0002,
     "3_InboxRevisions": migration0003,
+    "4_InboxNotifications": migration0004,
   }),
   table: INBOX_MIGRATIONS_TABLE,
 });
