@@ -908,6 +908,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     Inbox: createNativeStackScreen({
       screen: BriefingRouteScreen,
+      getId: ({ params }) => params?.requestId,
       linking: "inbox/:requestId?",
       options: pageRoute(),
     }),

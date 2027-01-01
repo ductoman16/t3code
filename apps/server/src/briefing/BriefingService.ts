@@ -46,9 +46,14 @@ export class BriefingService extends Context.Service<
       input: BriefingAnswerAskInput,
     ) => Effect.Effect<BriefingAsk, BriefingError>;
     readonly markRead: (id: BriefingAskId) => Effect.Effect<void, BriefingError>;
-    readonly list: (threadId?: ThreadId) => Effect.Effect<BriefingSnapshot, BriefingError>;
+    readonly list: (
+      threadId?: ThreadId,
+      includeAnswered?: boolean,
+    ) => Effect.Effect<BriefingSnapshot, BriefingError>;
     readonly alerts: Stream.Stream<readonly InboxAlert[], BriefingError>;
-    readonly subscribe: () => Stream.Stream<BriefingSnapshot, BriefingError>;
+    readonly subscribe: (
+      includeAnswered?: boolean,
+    ) => Stream.Stream<BriefingSnapshot, BriefingError>;
     readonly deleteForThread: (threadId: ThreadId) => Effect.Effect<void, BriefingError>;
   }
 >()("t3/briefing/BriefingService") {}
@@ -188,12 +193,16 @@ const make = Effect.gen(function* () {
     yield* notifyChanged;
     return yield* decodeRow(row);
   });
-  const list = Effect.fn("BriefingService.list")(function* (threadId?: ThreadId) {
-    const rows = yield* sql<AskRow>`SELECT * FROM inbox_requests WHERE status IN ('open','answered')
+  const list = Effect.fn("BriefingService.list")(function* (
+    threadId?: ThreadId,
+    includeAnswered = false,
+  ) {
+    const rows =
+      yield* sql<AskRow>`SELECT * FROM inbox_requests WHERE ${includeAnswered ? sql`status IN ('open','answered')` : sql`status='open'`}
        ${threadId ? sql`AND thread_id=${threadId}` : sql``} ORDER BY created_at DESC, ask_id DESC`.pipe(
-      NodeSqliteClient.readOnly,
-      Effect.mapError(storageError("Could not list requests.")),
-    );
+        NodeSqliteClient.readOnly,
+        Effect.mapError(storageError("Could not list requests.")),
+      );
     const asks = yield* Effect.forEach(rows, decodeRow);
     const titles = yield* threadManagement
       .getThreadTitles([...new Set(asks.map((a) => a.threadId))])
@@ -339,7 +348,7 @@ const make = Effect.gen(function* () {
     answerAsk,
     markRead,
     list,
-    subscribe: () => snapshots(list()),
+    subscribe: (includeAnswered) => snapshots(list(undefined, includeAnswered)),
     // Never resurrect an older notification when the newest request is read or withdrawn.
     alerts: snapshots(
       sql<InboxAlert>`

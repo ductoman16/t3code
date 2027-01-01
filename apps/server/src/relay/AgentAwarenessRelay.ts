@@ -388,6 +388,7 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
   // Inbox requests are nonblocking. Only the notification projection shows a wait.
   if (
     input.inbox &&
+    (state?.phase !== "completed" || input.inbox.createdAt > state.updatedAt) &&
     state?.phase !== "waiting_for_input" &&
     state?.phase !== "waiting_for_approval" &&
     state?.phase !== "failed"
@@ -761,6 +762,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     if (
       threadShell !== null &&
       !isListedThreadLineage(threadShell.lineage) &&
+      !inboxByThread.has(threadId) &&
       !relayMayHoldRow &&
       (!heldCompletions.has(threadId) || threadShell.activeRunId !== null) &&
       !hasSideChatResult(environmentId, threadShell)

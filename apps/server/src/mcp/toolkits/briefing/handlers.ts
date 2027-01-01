@@ -37,11 +37,9 @@ const handlers = {
   t3_briefing_list: McpToolAccess.readsAsCaller(() =>
     Effect.gen(function* () {
       const { threadId, briefing } = yield* caller("t3_briefing_list");
-      const snapshot = yield* briefing.list(threadId).pipe(Effect.mapError(toFailure));
+      const snapshot = yield* briefing.list(threadId, true).pipe(Effect.mapError(toFailure));
       return {
-        asks: snapshot.asks.flatMap(({ threadTitle: _threadTitle, ...ask }) =>
-          ask.threadId === threadId ? [ask] : [],
-        ),
+        asks: snapshot.asks.map(({ threadTitle: _threadTitle, ...ask }) => ask),
       };
     }),
   ),

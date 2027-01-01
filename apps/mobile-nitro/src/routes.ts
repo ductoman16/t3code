@@ -160,8 +160,8 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly turnCount?: number;
     readonly path?: string;
   };
-  /** An agent's HTML render full screen. */
   Inbox: { requestId: string } | undefined;
+  /** An agent's HTML render full screen. */
   HtmlRender: {
     readonly citeItemId?: TurnItemId;
     readonly environmentId: EnvironmentId;

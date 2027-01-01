@@ -309,32 +309,53 @@ const makeTestRelay = Effect.fnUntraced(function* (
 });
 
 describe("AgentAwarenessRelay", () => {
-  it.effect("alerts once for a new inbox request and clears it when read", () =>
-    Effect.gen(function* () {
-      const pulls = yield* Queue.unbounded<void>();
-      const events =
-        yield* Queue.unbounded<readonly import("../briefing/BriefingService.ts").InboxAlert[]>();
-      const alerts = Stream.fromEffectRepeat(
-        Queue.offer(pulls, undefined).pipe(Effect.andThen(Queue.take(events))),
-      );
-      const { relay, publications, currentShell } = yield* makeTestRelay({ alerts });
-      yield* Ref.set(currentShell, shell({ status: "idle" }));
-      yield* relay.start();
-      yield* Queue.take(pulls);
-      const id = "12345678-1234-4567-8901-123456789abc";
-      const row = { id: "ask:" + id, threadId: THREAD_ID, createdAt: "2026-10-01T00:00:00.000Z" };
-      for (const rows of [[row], [row], []]) {
-        yield* Queue.offer(events, rows);
+  it.effect.each(["listed", "subagent", "completion"] as const)(
+    "alerts once for an inbox request (%s)",
+    (scenario) =>
+      Effect.gen(function* () {
+        const pulls = yield* Queue.unbounded<void>();
+        const events =
+          yield* Queue.unbounded<readonly import("../briefing/BriefingService.ts").InboxAlert[]>();
+        const alerts = Stream.fromEffectRepeat(
+          Queue.offer(pulls, undefined).pipe(Effect.andThen(Queue.take(events))),
+        );
+        const { relay, publications, currentShell } = yield* makeTestRelay({ alerts });
+        const thread =
+          scenario === "subagent"
+            ? waitingChild({ pendingRuntimeRequest: null })
+            : shell({ status: "idle" });
+        yield* Ref.set(currentShell, thread);
+        yield* relay.start();
         yield* Queue.take(pulls);
+        const id = "12345678-1234-4567-8901-123456789abc";
+        const row = { id: "ask:" + id, threadId: thread.id, createdAt: "2026-10-01T00:00:00.000Z" };
+        for (const rows of [[row], [row], ...(scenario === "completion" ? [] : [[]])]) {
+          yield* Queue.offer(events, rows);
+          yield* Queue.take(pulls);
+          yield* relay.drain;
+        }
+        if (scenario === "completion") {
+          const finished = DateTime.makeUnsafe("2026-10-01T00:01:00.000Z");
+          yield* Ref.set(
+            currentShell,
+            shell({ status: "completed", updatedAt: finished, latestRunCompletedAt: finished }),
+          );
+          yield* relay.publishThread(THREAD_ID);
+          yield* TestClock.adjust("5 seconds");
+          yield* relay.drain;
+          assert.deepStrictEqual(
+            publications.map((p) => p.state?.phase),
+            ["waiting_for_input", "completed"],
+          );
+          return;
+        }
+        yield* TestClock.adjust("5 seconds");
         yield* relay.drain;
-      }
-      yield* TestClock.adjust("5 seconds");
-      yield* relay.drain;
-      assert.deepStrictEqual(
-        publications.map((p) => p.state?.deepLink),
-        ["/inbox/" + id, undefined],
-      );
-    }),
+        assert.deepStrictEqual(
+          publications.map((p) => p.state?.deepLink),
+          ["/inbox/" + id, undefined],
+        );
+      }),
   );
   it.effect.each(["command", "user_input"] as const)(
     "publishes a second top-level %s wait that replaces the first",

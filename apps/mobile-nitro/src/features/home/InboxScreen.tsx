@@ -8,7 +8,7 @@ import { Text, TextInput, View } from "nitro-ui-renderer";
 import { useEffect, useState } from "react";
 import { useMessages } from "../../i18n/messages.ts";
 import type { DetailRoutes } from "../../routes.ts";
-import { inboxAtom } from "../../state/inbox.ts";
+import { inboxAtom, inboxHistoryAtom } from "../../state/inbox.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
@@ -130,7 +130,8 @@ function Request({ item }: { item: InboxItem }) {
 }
 
 export function InboxScreen() {
-  const data = useAtomValue(inboxAtom);
+  const [history, setHistory] = useState(false);
+  const data = useAtomValue(history ? inboxHistoryAtom : inboxAtom);
   const m = useMessages();
   const theme = useTheme();
   const requestId = (useRoute().params as DetailRoutes["Inbox"])?.requestId;
@@ -141,7 +142,6 @@ export function InboxScreen() {
       : undefined;
   const selection = linked ? inboxKey(linked) : (selected ?? null);
   const [scope, setScope] = useState<InboxItem | null>(null);
-  const [history, setHistory] = useState(false);
   const [filters, setFilters] = useState(false);
   const view = inboxView(data.items, scope, history, selection);
   const choose = (i: InboxItem | null) => {

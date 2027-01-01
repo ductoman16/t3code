@@ -13,8 +13,9 @@ export function createInboxAtom<E>(
   configs: ReturnType<typeof createEnvironmentServerConfigsAtom>,
   live: (input: {
     environmentId: EnvironmentId;
-    input: Record<never, never>;
+    input: { includeAnswered?: boolean };
   }) => Atom.Atom<AsyncResult.AsyncResult<BriefingSnapshot, E>>,
+  includeAnswered = false,
 ) {
   return Atom.make((get) => {
     const items: InboxItem[] = [];
@@ -24,7 +25,7 @@ export function createInboxAtom<E>(
     for (const [environmentId, config] of get(configs)) {
       if (!config.environment.capabilities.briefing) continue;
       connected.push(environmentId);
-      const result = get(live({ environmentId, input: {} }));
+      const result = get(live({ environmentId, input: { includeAnswered } }));
       if (AsyncResult.isFailure(result)) failed.push(environmentId);
       if (!AsyncResult.isSuccess(result)) continue;
       loaded.push(environmentId);

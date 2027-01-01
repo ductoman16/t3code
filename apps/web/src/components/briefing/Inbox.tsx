@@ -6,7 +6,7 @@ import { useGT } from "gt-react";
 import { ArrowLeftIcon, HistoryIcon, InboxIcon, MessageCircleIcon, SendIcon } from "lucide-react";
 import { useState, useEffect, useEffectEvent } from "react";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { inboxAtom } from "../../state/inbox";
+import { inboxAtom, inboxHistoryAtom } from "../../state/inbox";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
@@ -126,10 +126,10 @@ export function Inbox({
   onDiscuss: (ref: ScopedThreadRef) => void;
 }) {
   const gt = useGT();
-  const data = useAtomValue(inboxAtom);
   const [open, setOpen] = useState(false);
-  const [selected, select] = useState<string | null>(null);
   const [history, setHistory] = useState(false);
+  const data = useAtomValue(open && history ? inboxHistoryAtom : inboxAtom);
+  const [selected, select] = useState<string | null>(null);
   const [scope, setScope] = useState<ScopedThreadRef | null>(null);
   const wide = useMediaQuery("sm");
   function showList(nextScope: ScopedThreadRef | null, nextHistory: boolean, item?: InboxItem) {

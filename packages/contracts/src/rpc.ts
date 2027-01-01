@@ -2696,7 +2696,7 @@ const WsWorkflowsDeleteDefinitionRpc = Rpc.make(WS_METHODS.workflowsDeleteDefini
 });
 
 const WsBriefingSubscribeRpc = Rpc.make(WS_METHODS.briefingSubscribe, {
-  payload: Schema.Struct({}),
+  payload: Schema.Struct({ includeAnswered: Schema.optionalKey(Schema.Boolean) }),
   success: BriefingSnapshot,
   error: Schema.Union([BriefingError, EnvironmentAuthorizationError]),
   stream: true,

@@ -13,7 +13,7 @@ import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useMarkdownImageSource } from "../../native/useMarkdownImageSource";
-import { inboxAtom } from "../../state/inbox";
+import { inboxAtom, inboxHistoryAtom } from "../../state/inbox";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
@@ -131,7 +131,8 @@ export function BriefingRouteScreen({
   const gt = useGT();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const data = useAtomValue(inboxAtom);
+  const [history, setHistory] = useState(false);
+  const data = useAtomValue(history ? inboxHistoryAtom : inboxAtom);
   const requestId = route.params?.requestId;
   const [selected, select] = useState<string | null | undefined>(undefined);
   const linked =
@@ -140,7 +141,6 @@ export function BriefingRouteScreen({
       : undefined;
   const selection = linked ? inboxKey(linked) : (selected ?? null);
   const [scope, setScope] = useState<InboxItem | null>(null);
-  const [history, setHistory] = useState(false);
   const { rows, current, pending } = inboxView(data.items, scope, history, selection);
   const [filters, setFilters] = useState(false);
   const threads = new Map(data.items.map((i) => [scopedThreadKey(i), i]));

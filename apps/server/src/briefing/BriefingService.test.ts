@@ -138,12 +138,13 @@ it.effect(
       yield* expectRefusal(service.answerAsk({ id: first.id, answer: "Yes" }));
       yield* service.answerAsk({ id: revised.id, answer: "Change the wording" });
       yield* expectRefusal(service.answerAsk({ id: revised.id, answer: "Yes" }));
+      assert.deepEqual((yield* service.list()).asks, []);
       assert.deepEqual(
-        (yield* service.list()).asks.map((a) => a.answer),
+        (yield* service.list(undefined, true)).asks.map((a) => a.answer),
         ["Change the wording"],
       );
       yield* service.deleteForThread(threadId);
-      assert.deepEqual((yield* service.list()).asks, []);
+      assert.deepEqual((yield* service.list(undefined, true)).asks, []);
     }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
 );
 it.effect("keeps its migrations in its own ledger", () =>

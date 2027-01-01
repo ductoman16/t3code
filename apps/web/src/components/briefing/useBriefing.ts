@@ -18,13 +18,20 @@ export function useInboxNotifications(onOpen: (item: InboxItem) => void) {
       typeof Notification !== "undefined" &&
       Notification.permission === "granted"
     ) {
-      const notification = new Notification(item.threadTitle, { body: item.title, tag: item.id });
-      notification.onclick = () => {
-        window.focus();
-        onOpen(item);
-        notification.close();
-      };
-    } else if (settings.inAppNotificationsEnabled) {
+      try {
+        const notification = new Notification(item.threadTitle, { body: item.title, tag: item.id });
+        notification.onclick = () => {
+          window.focus();
+          void window.desktopBridge?.revealWindow().catch(() => undefined);
+          onOpen(item);
+          notification.close();
+        };
+        return;
+      } catch {
+        // Some browsers expose Notification but only support service worker alerts.
+      }
+    }
+    if (settings.inAppNotificationsEnabled) {
       const id = toastManager.add({
         title: item.title,
         description: item.threadTitle,

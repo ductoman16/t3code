@@ -4,3 +4,8 @@ export const inboxAtom = createInboxAtom(
   environmentServerConfigsAtom,
   serverEnvironment.briefingLive,
 );
+export const inboxHistoryAtom = createInboxAtom(
+  environmentServerConfigsAtom,
+  serverEnvironment.briefingLive,
+  true,
+);

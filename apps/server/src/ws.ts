@@ -4047,7 +4047,7 @@ const layerWsRpc = (
           [WS_METHODS.workflowsSaveDefinition]: (input) =>
             workflowDefinitions.save(input.name, input.source),
           [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
-          [WS_METHODS.briefingSubscribe]: () => briefing.subscribe(),
+          [WS_METHODS.briefingSubscribe]: (input) => briefing.subscribe(input.includeAnswered),
           [WS_METHODS.briefingAnswerAsk]: (input) => briefing.answerAsk(input),
           [WS_METHODS.briefingRead]: (input) => briefing.markRead(input.id),
           [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
