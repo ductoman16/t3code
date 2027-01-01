@@ -14,8 +14,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { KeyboardPaddedBody } from "../../components/ui/KeyboardPaddedBody";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { resolveMarkdownMediaPreview } from "../../lib/markdownMedia";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useMarkdownImageSource } from "../../native/useMarkdownImageSource";
@@ -25,6 +27,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { useOpenPullRequestReference } from "../pull-requests/useOpenPullRequestReference";
 import { ThreadHtmlRender } from "../threads/HtmlRenderWebView";
+import { messageImageGallery } from "../threads/messageImageGallery";
 import { useOpenThread } from "../threads/thread-inspector-navigation";
 
 function Request({ item, onAnswered }: { item: InboxItem; onAnswered: () => void }) {
@@ -33,11 +36,17 @@ function Request({ item, onAnswered }: { item: InboxItem; onAnswered: () => void
   const styles = useMarkdownPreviewStyles();
   const openPR = useOpenPullRequestReference();
   const discuss = useOpenThread();
-  const resolveImageSource = useMarkdownImageSource({
-    environmentId,
-    threadId,
-    workspaceRoot: null,
-  });
+  const context = { environmentId, threadId, workspaceRoot: null };
+  const resolveImageSource = useMarkdownImageSource(context);
+  const [preview, setPreview] = useState<FilePreviewSource | null>(null);
+  const openLink = (href: string) => {
+    if (!openPR(href)) void tryOpenWebLink(href, "markdown-link");
+  };
+  const openImage = (href: string) => {
+    const media = resolveMarkdownMediaPreview(href, { ...context, imageEmbed: true });
+    if (media?.kind !== "image") return openLink(href);
+    setPreview({ ...media.source, gallery: messageImageGallery({ text: item.content }, context) });
+  };
   const [width, setWidth] = useState(0);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -76,10 +85,10 @@ function Request({ item, onAnswered }: { item: InboxItem; onAnswered: () => void
         markdown={item.content}
         textStyle={styles.nativeTextStyle}
         resolveImageSource={resolveImageSource}
-        onLinkPress={(href) => {
-          if (!openPR(href)) void tryOpenWebLink(href, "markdown-link");
-        }}
+        onLinkPress={openLink}
+        onImagePress={openImage}
       />
+      <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
       {item.htmlRender && width > 0 ? (
         <ThreadHtmlRender
           environmentId={environmentId}
