@@ -1,3 +1,4 @@
+import { Inbox } from "./briefing/Inbox";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -3811,6 +3812,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               if (showRecentSearches) clearSearchHighlight();
             }}
           >
+            <Inbox currentThread={routeThreadRef ?? null} onDiscuss={navigateToThread} />
             <SidebarThreadHeader
               hasProjects={projects.length > 0 || excludedIds.length > 0}
               projectScope={

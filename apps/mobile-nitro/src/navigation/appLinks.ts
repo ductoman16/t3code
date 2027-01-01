@@ -8,6 +8,7 @@ import type { ServerSettingsPage, SettingsRoutes } from "../routes.ts";
  * workflow runs in Chats, pull requests and issues in PRs, settings pages in Settings.
  */
 export type AppLink =
+  | { readonly kind: "inbox"; readonly requestId: string }
   | { readonly kind: "chats" }
   | { readonly kind: "usage" }
   | { readonly kind: "workflows" }
@@ -222,6 +223,10 @@ function withHost<A extends object>(link: A, host: string | null): A & { readonl
  * app path such as a notification's `/threads/<environmentId>/<threadId>`. `null` for unsupported URLs.
  */
 export function parseAppLink(href: string): AppLink | null {
+  const inbox = /^\/inbox\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(
+    href,
+  );
+  if (inbox?.[1]) return { kind: "inbox", requestId: inbox[1] };
   const trimmed = href.trim();
   const routeOnly = trimmed.split(/[?#]/)[0] ?? "";
   if (IGNORED_LIFECYCLE_LINK.test(routeOnly)) return null;

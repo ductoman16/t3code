@@ -1,3 +1,4 @@
+import { InboxScreen } from "../features/home/InboxScreen.tsx";
 import { msg } from "gt-i18n";
 import { createStackNavigator } from "nitro-ui-navigation";
 
@@ -194,6 +195,11 @@ export function detailScreens(m: MessageResolver) {
         name="ThreadReview"
         component={SideSafeThreadReview}
         options={{ title: m(msg({ context: "screen title, thread code review" })`Review`) }}
+      />
+      <DetailStack.Screen
+        name="Inbox"
+        component={InboxScreen}
+        options={{ title: m(msg("Inbox")) }}
       />
       <DetailStack.Screen
         name="HtmlRender"

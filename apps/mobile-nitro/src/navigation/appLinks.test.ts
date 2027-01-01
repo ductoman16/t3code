@@ -228,6 +228,13 @@ describe("parseAppLink", () => {
 });
 
 describe("notificationLinkFromBody", () => {
+  it("opens the request directly", () => {
+    const requestId = "12345678-1234-4567-8901-123456789abc";
+    expect(notificationLinkFromBody(JSON.stringify({ deepLink: "/inbox/" + requestId }))).toEqual({
+      kind: "inbox",
+      requestId,
+    });
+  });
   it("opens the relay's thread deep link, falling back to its ids", () => {
     expect(notificationLinkFromBody('{"deepLink":"/threads/e/t"}')).toEqual({
       kind: "thread",

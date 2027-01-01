@@ -1,3 +1,4 @@
+import { useInboxButton } from "../../briefing/useBriefing";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../../state/active-new-task";
 import { Toolbar } from "../../../components/ui/Toolbar";
@@ -46,6 +47,7 @@ export function WorkspaceToolbar(props: {
   const duoSearch = NATIVE_LIQUID_GLASS_SUPPORTED && isDuoDevice(deviceType);
   const bottomSearch = duoSearch && sidebarTabs !== "picker";
   const compose = useWorkspaceCompose();
+  const inbox = useInboxButton();
   // The folded Duo has no tab dock, so compose sits in the list's bar.
   const nativeToolbarCompose =
     deviceType === "duo-folded" && compose !== null && activeNewTask === null;
@@ -170,6 +172,13 @@ export function WorkspaceToolbar(props: {
         onPress={compose.onPress}
       />
     ) : null;
+  const inboxButton = inbox.available ? (
+    <Toolbar.Button
+      accessibilityLabel={gt`Inbox`}
+      icon={inbox.unread ? "tray.fill" : "tray"}
+      onPress={inbox.open}
+    />
+  ) : null;
   const searchButton = foldedSearch ? (
     <Toolbar.Button
       identifier="workspace-search"
@@ -237,6 +246,7 @@ export function WorkspaceToolbar(props: {
       {workspace.settingsOpen ? (
         <Toolbar placement="right">
           {searchButton}
+          {inboxButton}
           {nativeToolbarCompose && foldedSearch ? <Toolbar.Spacer width={8} /> : null}
           {createNativeHeaderMenu(settingsMenu)}
           {nativeToolbarCompose ? composeButton : null}
@@ -245,6 +255,7 @@ export function WorkspaceToolbar(props: {
       ) : (
         <Toolbar placement="right">
           {searchButton}
+          {inboxButton}
           {nativeToolbarCompose && foldedSearch ? <Toolbar.Spacer width={8} /> : null}
           {nativeToolbarCompose ? composeButton : null}
           {headerComposeButton}

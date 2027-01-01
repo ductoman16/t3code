@@ -1,3 +1,5 @@
+import * as BriefingHandlers from "./toolkits/briefing/handlers.ts";
+import { BriefingToolkit } from "./toolkits/briefing/tools.ts";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
@@ -1784,6 +1786,7 @@ export const layerTools = Layer.mergeAll(
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,
   layerPullRequestsToolkit,
+  servedToolkitRegistration(BriefingToolkit, BriefingHandlers.layer),
   layerIssuesToolkit,
   layerDeviceToolkit,
   layerHtmlToolkit,

@@ -1,3 +1,4 @@
+import { InboxButton } from "./InboxScreen.tsx";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { foldSearchText } from "@t3tools/shared/path";
 import { useAtomValue } from "@effect/atom-react";
@@ -1895,6 +1896,7 @@ function ChatsContent() {
           : {})}
         railCompose
       />
+      <InboxButton />
       {hasAnyThreads ? (
         chatsList
       ) : (

@@ -1787,6 +1787,10 @@ export function createServerEnvironmentAtoms<R, E>(
         return Atom.make((get) => snapshot(get)?.definition?.revision);
       },
     }),
+    briefingLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:briefing:live",
+      tag: WS_METHODS.briefingSubscribe,
+    }),
     scheduledTasksLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
@@ -2207,6 +2211,22 @@ export function createServerEnvironmentAtoms<R, E>(
     // Deliberately not on the config lane: run-now blocks until the run is
     // dispatched, and a slow run must not stall settings/keybinding/provider
     // mutations (or other scheduled-task edits) queued behind it.
+    briefingAnswerAsk: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:briefing:AnswerAsk",
+      tag: WS_METHODS.briefingAnswerAsk,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.id]),
+      },
+    }),
+    briefingRead: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:briefing:Read",
+      tag: WS_METHODS.briefingRead,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.id]),
+      },
+    }),
     runScheduledTaskNow: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:run-now",
       tag: WS_METHODS.scheduledTasksRunNow,

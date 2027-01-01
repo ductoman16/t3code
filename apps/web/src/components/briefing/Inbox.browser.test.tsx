@@ -1,0 +1,81 @@
+import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+import "~/index.css";
+import { render } from "../../../test/render";
+import { Inbox } from "./Inbox";
+
+import { RegistryContext } from "@effect/atom-react";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { BriefingAskId } from "@t3tools/contracts/briefing";
+import type { InboxItem } from "@t3tools/client-runtime/briefing";
+import { inboxAtom } from "../../state/inbox";
+import { serverEnvironment } from "../../state/server";
+
+it("shows the list alongside the request on desktop and restores it on mobile back", async () => {
+  const environmentId = EnvironmentId.make("server");
+  const item: InboxItem = {
+    environmentId,
+    id: BriefingAskId.make("one"),
+    title: "Choose a release",
+    threadId: ThreadId.make("wren"),
+    threadTitle: "Wren",
+    content: "The **build** is ready.",
+    createdAt: "2026-11-01T10:00:00Z",
+    status: "open",
+    read: true,
+    choices: ["Release", "Wait"],
+    recommended: "Wait",
+  };
+  const allowed = serverEnvironment.briefingAnswerAsk.permissionAtom(environmentId);
+  const registry = AtomRegistry.make({
+    initialValues: [
+      Atom.initialValue(inboxAtom, {
+        connected: [environmentId],
+        loaded: [environmentId],
+        failed: [],
+        items: [
+          item,
+          {
+            ...item,
+            id: BriefingAskId.make("two"),
+            threadId: ThreadId.make("other"),
+            threadTitle: "Other",
+            title: "Review notes",
+          },
+        ],
+        unread: 0,
+      }),
+      Atom.initialValue(allowed, true),
+    ],
+  });
+  using _registry = { [Symbol.dispose]: () => registry.dispose() };
+  registry.mount(inboxAtom);
+  registry.mount(allowed);
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1180, 800);
+  const discuss = vi.fn();
+  await using screen = await render(
+    <RegistryContext value={registry}>
+      <Inbox currentThread={null} onDiscuss={discuss} />
+    </RegistryContext>,
+  );
+  await screen.getByRole("button", { name: /Inbox/ }).click();
+  await expect.element(page.getByText("build", { exact: true })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /Wait.*Recommended/ })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /Review notes/ })).toBeVisible();
+  await page.viewport(375, 760);
+  await expect.element(page.getByRole("button", { name: "All requests" })).toBeVisible();
+  await page.getByRole("button", { name: "All requests" }).click();
+  await page.getByRole("button", { name: /Choose a release/ }).click();
+  const submit = page.getByRole("button", { name: "Send answer" });
+  await expect.element(submit).toBeDisabled();
+  await page.getByRole("textbox", { name: "Your answer" }).fill("Ship tomorrow");
+  await expect.element(submit).toBeEnabled();
+  await page.getByRole("button", { name: "Discuss" }).click();
+  expect(discuss).toHaveBeenCalledWith({ environmentId: "server", threadId: "wren" });
+});

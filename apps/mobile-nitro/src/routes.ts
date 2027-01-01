@@ -161,6 +161,7 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly path?: string;
   };
   /** An agent's HTML render full screen. */
+  Inbox: { requestId: string } | undefined;
   HtmlRender: {
     readonly citeItemId?: TurnItemId;
     readonly environmentId: EnvironmentId;

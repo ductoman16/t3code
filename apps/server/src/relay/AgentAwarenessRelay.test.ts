@@ -169,6 +169,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly respond?: (attempt: number) => Response | Promise<Response>;
     readonly linked?: boolean;
     readonly readShell?: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null>;
+    readonly alerts?: NonNullable<AgentAwarenessRelay.AgentAwarenessSource["alerts"]>;
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
     readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
     readonly sharedSecrets?: ServerSecretStore.ServerSecretStore["Service"];
@@ -276,7 +277,11 @@ const makeTestRelay = Effect.fnUntraced(function* (
     getById: () => Ref.get(currentProject).pipe(Effect.asSome),
   };
   const layerSecrets = Layer.succeed(ServerSecretStore.ServerSecretStore, secrets);
-  const relay = yield* AgentAwarenessRelay.makeWithSource({ threads, projects }).pipe(
+  const relay = yield* AgentAwarenessRelay.makeWithSource({
+    threads,
+    projects,
+    alerts: options.alerts ?? Stream.empty,
+  }).pipe(
     Effect.provide(
       Layer.mergeAll(
         EnvironmentKeys.layer,
@@ -304,6 +309,33 @@ const makeTestRelay = Effect.fnUntraced(function* (
 });
 
 describe("AgentAwarenessRelay", () => {
+  it.effect("alerts once for a new inbox request and clears it when read", () =>
+    Effect.gen(function* () {
+      const pulls = yield* Queue.unbounded<void>();
+      const events =
+        yield* Queue.unbounded<readonly import("../briefing/BriefingService.ts").InboxAlert[]>();
+      const alerts = Stream.fromEffectRepeat(
+        Queue.offer(pulls, undefined).pipe(Effect.andThen(Queue.take(events))),
+      );
+      const { relay, publications, currentShell } = yield* makeTestRelay({ alerts });
+      yield* Ref.set(currentShell, shell({ status: "idle" }));
+      yield* relay.start();
+      yield* Queue.take(pulls);
+      const id = "12345678-1234-4567-8901-123456789abc";
+      const row = { id: "ask:" + id, threadId: THREAD_ID, createdAt: "2026-10-01T00:00:00.000Z" };
+      for (const rows of [[row], [row], []]) {
+        yield* Queue.offer(events, rows);
+        yield* Queue.take(pulls);
+        yield* relay.drain;
+      }
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepStrictEqual(
+        publications.map((p) => p.state?.deepLink),
+        ["/inbox/" + id, undefined],
+      );
+    }),
+  );
   it.effect.each(["command", "user_input"] as const)(
     "publishes a second top-level %s wait that replaces the first",
     (kind) =>

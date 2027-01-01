@@ -1,3 +1,5 @@
+import * as Briefing from "./briefing/BriefingService.ts";
+import * as Scheduler from "./scheduling/Scheduler.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -389,6 +391,7 @@ const layerStartupDependencies = (options: {
       }),
     ),
     AgentAwarenessRelay.layer.pipe(
+      Layer.provide(Briefing.layer.pipe(Layer.provide(Scheduler.layer))),
       Layer.provide(EnvironmentKeys.layer),
       Layer.provide(layerProjectService),
       Layer.provide(layerServerEnvironment),

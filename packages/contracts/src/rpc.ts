@@ -1,4 +1,11 @@
 import {
+  BriefingSnapshot,
+  BriefingAnswerAskInput,
+  BriefingReadInput,
+  BriefingAsk,
+  BriefingError,
+} from "./briefing.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -722,6 +729,9 @@ export const WS_METHODS = {
   workflowsSaveDefinition: "workflows.saveDefinition",
   workflowsDeleteDefinition: "workflows.deleteDefinition",
 
+  briefingSubscribe: "briefing.subscribe",
+  briefingAnswerAsk: "briefing.answer",
+  briefingRead: "briefing.read",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
@@ -2685,6 +2695,22 @@ const WsWorkflowsDeleteDefinitionRpc = Rpc.make(WS_METHODS.workflowsDeleteDefini
   error: EnvironmentAuthorizationError,
 });
 
+const WsBriefingSubscribeRpc = Rpc.make(WS_METHODS.briefingSubscribe, {
+  payload: Schema.Struct({}),
+  success: BriefingSnapshot,
+  error: Schema.Union([BriefingError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+const WsBriefingAnswerAskRpc = Rpc.make(WS_METHODS.briefingAnswerAsk, {
+  payload: BriefingAnswerAskInput,
+  success: BriefingAsk,
+  error: Schema.Union([BriefingError, EnvironmentAuthorizationError]),
+});
+const WsBriefingReadRpc = Rpc.make(WS_METHODS.briefingRead, {
+  payload: BriefingReadInput,
+  success: Schema.Void,
+  error: Schema.Union([BriefingError, EnvironmentAuthorizationError]),
+});
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -2913,6 +2939,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,
   WsScheduledTasksDeleteRpc,
+  WsBriefingSubscribeRpc,
+  WsBriefingAnswerAskRpc,
+  WsBriefingReadRpc,
   WsScheduledTasksRunNowRpc,
   WsScheduledTasksRotateWebhookTokenRpc,
   WsSecretsAnswerRequestRpc,

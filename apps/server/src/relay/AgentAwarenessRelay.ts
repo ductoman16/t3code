@@ -1,3 +1,5 @@
+import { BriefingService, type InboxAlert } from "../briefing/BriefingService.ts";
+import type { BriefingError } from "@t3tools/contracts/briefing";
 import { makeForegroundWorkTracker } from "../orchestration-v2/foregroundWork.ts";
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
 import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -342,6 +344,7 @@ const hasSideChatResult = (environmentId: EnvironmentId, thread: AgentAwarenessT
   projectThreadAwarenessV2({ environmentId, project: { title: "" }, thread }) !== null;
 
 function resolveAgentAwarenessRelayPublishSnapshot(input: {
+  readonly inbox: InboxAlert | undefined;
   readonly environmentId: EnvironmentId;
   readonly thread: Option.Option<AgentAwarenessThread>;
   readonly project: Option.Option<Project>;
@@ -382,6 +385,32 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
     ...awarenessInput,
     pendingSubagentRequest: input.pendingSubagentRequest,
   });
+  // Inbox requests are nonblocking. Only the notification projection shows a wait.
+  if (
+    input.inbox &&
+    state?.phase !== "waiting_for_input" &&
+    state?.phase !== "waiting_for_approval" &&
+    state?.phase !== "failed"
+  ) {
+    const thread = input.thread.value;
+    return {
+      projectId: thread.projectId,
+      state: {
+        environmentId: input.environmentId,
+        threadId: thread.id,
+        projectTitle: input.project.value.title,
+        threadTitle: thread.title,
+        modelTitle: thread.modelSelection.model,
+        phase: "waiting_for_input",
+        headline: "New inbox request",
+        updatedAt: input.inbox.createdAt,
+        deepLink: `/inbox/${input.inbox.id.slice(4)}`,
+      },
+      subagentWait: null,
+      waitRequestId: input.inbox.id,
+      reason: "snapshot",
+    };
+  }
   const childDrivesWait =
     input.pendingSubagentRequest !== null &&
     state?.phase !== projectThreadAwarenessV2(awarenessInput)?.phase;
@@ -451,6 +480,7 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
 }
 
 export interface AgentAwarenessSource {
+  readonly alerts?: Stream.Stream<readonly InboxAlert[], BriefingError>;
   readonly threads: Pick<
     ThreadManagement.ThreadManagementService["Service"],
     "getAgentAwarenessSnapshot" | "streamReactorEvents"
@@ -462,7 +492,9 @@ export interface AgentAwarenessSource {
 export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(function* ({
   threads,
   projects,
+  alerts = Stream.empty,
 }: AgentAwarenessSource) {
+  let inboxByThread = new Map<ThreadId, InboxAlert>();
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const random = yield* SecureRandom.SecureRandom;
@@ -747,6 +779,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       ? yield* projects.getById(thread.value.projectId)
       : Option.none<Project>();
     const snapshot = resolveAgentAwarenessRelayPublishSnapshot({
+      inbox: inboxByThread.get(threadId),
       environmentId,
       thread,
       project,
@@ -836,6 +869,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
         Option.isSome(thread) &&
         thread.value.settledOverride === "settled"
           ? resolveAgentAwarenessRelayPublishSnapshot({
+              inbox: undefined,
               environmentId,
               thread: Option.some({ ...thread.value, settledOverride: null }),
               project,
@@ -1113,6 +1147,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
         threads: activitySnapshot.threads,
       }),
       ...pendingRemovals,
+      ...inboxByThread.keys(),
     ]);
     if (activeThreadIds.size === 0) {
       yield* Effect.logDebug("agent activity snapshot has no publishable threads");
@@ -1240,6 +1275,19 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
           ),
         ),
       );
+      yield* forkParked(
+        alerts.pipe(
+          Stream.runForEach((rows) => {
+            const previous = inboxByThread;
+            inboxByThread = new Map(rows.map((row) => [row.threadId, row]));
+            const changed = [...new Set([...previous.keys(), ...inboxByThread.keys()])].filter(
+              (id) => previous.get(id)?.id !== inboxByThread.get(id)?.id,
+            );
+            return Effect.forEach(changed, enqueueThreadPublish, { discard: true });
+          }),
+          Effect.catch((error) => Effect.logWarning("Inbox notification stream failed", { error })),
+        ),
+      );
       const isForegroundItem = makeForegroundWorkTracker();
       yield* forkParked(
         Stream.runForEach(threads.streamReactorEvents("withTurnItems"), (event) => {
@@ -1271,7 +1319,8 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
 export const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
-  return yield* makeWithSource({ threads, projects });
+  const { alerts } = yield* BriefingService;
+  return yield* makeWithSource({ threads, projects, alerts });
 });
 
 export const layer = Layer.effect(AgentAwarenessRelay, make);
