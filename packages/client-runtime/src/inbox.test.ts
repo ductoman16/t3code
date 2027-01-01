@@ -30,6 +30,20 @@ it("isolates thread filters, selections and history across servers", () => {
   expect(inboxView(rows, null, true, inboxSelection(rows[2]!)).current).toBe(rows[2]);
   expect(inboxView(rows, null, true, null).rows).toEqual([rows[2]]);
 });
+it("keeps Answered on the list after a pending request is answered elsewhere", () => {
+  const answered = { ...item, status: "answered" as const };
+  const notification = { requestId: item.id };
+  for (const route of [notification, inboxSelection(item)]) {
+    expect(inboxView([item], null, false, route).current).toBe(item);
+    expect(inboxView([], null, false, route).current).toBeUndefined();
+    const history = inboxView([answered], null, true, route);
+    expect(history.rows).toEqual([answered]);
+    expect(history.current).toBeUndefined();
+  }
+  const detail = inboxSelection(answered);
+  expect(inboxView([answered], null, true, detail).current).toBe(answered);
+  expect(inboxView([item], null, false, detail).current).toBeUndefined();
+});
 it("alerts once for a new request, never on connection, replay, or read", () => {
   const diff = inboxArrivals();
   const loaded = [item.environmentId];

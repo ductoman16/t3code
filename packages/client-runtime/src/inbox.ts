@@ -70,13 +70,14 @@ export function inboxView(
     : pending;
   const threads = new Map(items.map((i) => [scopedThreadKey(i), i]));
   if (scope && !threads.has(scopedThreadKey(scope))) threads.set(scopedThreadKey(scope), scope);
-  const current = selected
-    ? rows.find(
-        (i) =>
-          i.id === selected.requestId &&
-          (selected.environmentId === undefined || selected.environmentId === i.environmentId),
-      )
-    : undefined;
+  const current =
+    selected && history === (selected.history ?? false)
+      ? rows.find(
+          (i) =>
+            i.id === selected.requestId &&
+            (selected.environmentId === undefined || selected.environmentId === i.environmentId),
+        )
+      : undefined;
   return { rows, pending: pending.length, current, threads };
 }
 
